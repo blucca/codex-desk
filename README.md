@@ -15,6 +15,8 @@
 
 Use your existing [Codex CLI](https://developers.openai.com/codex/cli) installation and sign-in. Check `codex --version` in the terminal where you will launch Desk; this reports the native Codex CLI version. On macOS, you can also [use the Codex bundled with Desktop](https://github.com/blucca/codex-desk/blob/main/docs/find-desktop-answer.macos.md) through `--codex`, without installing another CLI. On Windows, [check the reader in your installed app](https://github.com/blucca/codex-desk/blob/main/docs/find-desktop-answer.windows.md); use that bundled entry when its version check succeeds in your ordinary PowerShell terminal.
 
+Desk uses an executable on `PATH`, not a shell alias or function. If your `codex` command wraps another executable or sets a command-local `CODEX_HOME`, append `--codex /actual/path/to/codex --codex-home /the/home-used-for-that-work` to the Desk launch command.
+
 With [uv](https://docs.astral.sh/uv/getting-started/installation/), **one command** installs and opens the free local workbench on Linux, macOS, Windows or WSL:
 
 ```sh

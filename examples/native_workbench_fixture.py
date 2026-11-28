@@ -20,7 +20,8 @@ RESPONSE = 'Keep the configured two-attempt limit; inspect the original supplied
 QUOTE = 'Retry budget: 2 attempts. Café🙂 remains exact.'
 DRAFT = 'Keep B as an unsent Plan while checking the original.'
 NEWER = 'Newer unsent Plan — keep this after the completed request.'
-OUTPUT = 'Original beginning\n' + ('Original numbered source line 🌱\n' * 900) + QUOTE + '\nOriginal end'
+FIND_CLUE = 'Original beginning\nOriginal numbered source line 🌱'
+OUTPUT = 'Original beginning\r\n' + ('Original numbered source line 🌱\n' * 900) + QUOTE + '\nOriginal end'
 
 
 class WorkbenchFixture(NativeHTTPFixture):

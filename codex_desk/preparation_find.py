@@ -1,6 +1,6 @@
 """Literal lookup inside existing saved preparation; no parallel index or native read."""
 from .preparation import preparation_snapshot
-from .recall import canonical_cwd, normalize, _snippet, _read_snapshot
+from .recall import canonical_cwd, lookup_normalize, _snippet, _read_snapshot
 from .turn_records import unresolved_request_query
 
 
@@ -22,7 +22,7 @@ def lookup_snapshot(store, q=None, include_archived=False, cwd=None, limit=30, o
         raise ValueError('Choose a preparation lookup limit from 1 to 50')
     if type(offset) is not int or not 0 <= offset <= 9_223_372_036_854_775_807:
         raise ValueError('Choose a preparation lookup offset of zero or more')
-    needle = normalize(q)
+    needle = lookup_normalize(q)
     with _read_snapshot(store):
         snapshot = preparation_snapshot(store, include_archived=include_archived, cwd=cwd)
         rows = snapshot['sessions']
@@ -34,7 +34,7 @@ def lookup_snapshot(store, q=None, include_archived=False, cwd=None, limit=30, o
                         for session, token, status, mode, text in store.db.execute(sql, args)}
 
             def add(row, kind, text, **identity):
-                if not isinstance(text, str) or needle not in normalize(text):
+                if not isinstance(text, str) or needle not in lookup_normalize(text):
                     return
                 snippet, match = _snippet(text, needle)
                 hits.append({'session_id': row['id'], 'kind': kind,

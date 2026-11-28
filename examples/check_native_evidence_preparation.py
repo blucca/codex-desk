@@ -13,7 +13,7 @@ from codex_desk.followups import edit_followup
 from playwright.async_api import async_playwright
 from native_workbench_fixture import (
     WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER,
-    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, RESPONSE, OUTPUT,
+    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, RESPONSE, OUTPUT, FIND_CLUE,
 )
 
 
@@ -60,7 +60,7 @@ async def run():
                 await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 original_preparation = fixture.prepared()
                 await page.locator('#search-saved-content').click()
-                await page.locator('#recall-query').fill(QUOTE+'\nOriginal end')
+                await page.locator('#recall-query').fill(FIND_CLUE)
                 await page.locator('#recall-query').press('Enter')
                 await page.wait_for_function("$('recall-summary').textContent.includes('not indexed yet')")
                 fixture.fail_history_once = True
@@ -74,7 +74,7 @@ async def run():
                 await page.locator('#search-saved-content').click()
                 await page.wait_for_function("!$('recall-index-error').hidden")
                 assert len(fixture.history_calls) == reads
-                await page.locator('#recall-query').fill(QUOTE+'\nOriginal end')
+                await page.locator('#recall-query').fill(FIND_CLUE)
                 await page.locator('#recall-query').press('Enter')
                 await page.locator('#recall-index-retry').click()
                 await page.wait_for_function("$('recall-index-error').hidden&&$('recall-results').querySelector('.recall-read')")
@@ -87,8 +87,13 @@ async def run():
                 assert await read.evaluate('node=>node===document.activeElement')
                 await page.keyboard.press('Enter'); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
-                assert await page.locator('#history-reader-find-query').input_value() == QUOTE+'\nOriginal end'
-                # The exact two-line clue crosses the supplied tool's two result blocks.
+                assert await page.locator('#history-reader-find-query').input_value() == FIND_CLUE
+                await page.locator('#history-reader-find-query').press('Enter')
+                await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
+                original_mark = page.locator(f'.history-reader-item[data-item-id="{ITEM}"] mark')
+                assert await original_mark.text_content() == FIND_CLUE.replace('\n', '\r\n')
+                # The copied LF clue finds raw CRLF inside the first supplied result block.
+                # The two-block output and subsequent exact preparation QUOTE stay intact.
                 # Read its own instruction, response and full result before reusing it.
                 reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
                 await page.locator(f'.history-reader-item[data-item-id="{ITEM}"] .history-reader-task-open').click()
@@ -108,7 +113,7 @@ async def run():
                     [TURN, INSTRUCTION_ITEM], [TURN, ITEM], [TURN, RESPONSE_ITEM]]
                 await page.locator(f'.history-reader-task-evidence-row[data-item-id="{ITEM}"]').get_by_role('button', name='Read full original item', exact=True).click()
                 supplied = page.locator(f'.history-reader-target[data-item-id="{ITEM}"] .history-reader-text')
-                text = await supplied.inner_text()
+                text = await supplied.text_content()
                 assert text.startswith('MCP · fixture / inspect_retry\nStatus: completed\nArguments\n')
                 prefix = 'MCP · fixture / inspect_retry\nStatus: completed\nArguments\n{\n  \"task\": \"checkout\"\n}\n'
                 assert text == (prefix + OUTPUT)[:len(text)]

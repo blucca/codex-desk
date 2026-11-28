@@ -3,7 +3,7 @@ import time
 
 from .recall import (MAX_ITEM_CHARS, VISIBLE_TYPES, PAGE_ORDER, _desk_query,
                      _item_text, _search_result, _timestamp, _validate_page,
-                     _query_cwds, _read_snapshot, canonical_cwd, normalize, TOOL_PROJECTION)
+                     _query_cwds, _read_snapshot, canonical_cwd, normalize, TOOL_PROJECTION, lookup_normalize, _lookup_text)
 
 
 MAX_THREAD_CHARS = 2_000_000
@@ -310,7 +310,7 @@ class NativeRecallIndex:
         except UnicodeEncodeError:
             raise ValueError('Enter valid Unicode recall text') from None
         _validate_page(limit, offset)
-        return query, _scope(cwd), normalize(query)
+        return query, _scope(cwd), lookup_normalize(query)
 
     def _search_query(self, scoped, needle, excluded=(), *, exclude_bound=False):
         joined = '''FROM native_recall_items i JOIN native_recall_threads t ON t.thread_id=i.thread_id
@@ -318,7 +318,7 @@ class NativeRecallIndex:
         # A submitted exact folder can use the retained cwd index before
         # reading item bodies; an optional-OR predicate scans every project.
         joined += 't.cwd=? AND ' if scoped is not None else ''
-        joined += 'instr(i.normalized_text,?)>0'
+        joined += 'instr(' + _lookup_text('i.normalized_text', needle) + ',?)>0'
         options = (scoped, needle) if scoped is not None else (needle,)
         if excluded:
             joined += ' AND t.thread_id NOT IN (' + ','.join('?' for _ in excluded) + ')'

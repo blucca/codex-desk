@@ -22,11 +22,21 @@ VISIBLE_TYPES = frozenset(('userMessage', 'agentMessage', 'plan', 'commandExecut
 DELTA_TYPES = {'item/agentMessage/delta': 'agentMessage',
                'item/plan/delta': 'plan',
                'item/commandExecution/outputDelta': 'commandExecution'}
-_ASCII_RUN = re.compile(r'[\x00-\x7f]+')
+_ASCII_RUN = re.compile(r'[\x00-\x0c\x0e-\x7f]+')
 
 
 def normalize(value):
     return unicodedata.normalize('NFKC', unicodedata.normalize('NFKC', value).casefold())
+
+
+def lookup_normalize(value):
+    return normalize(value.replace('\r\n', '\n'))
+
+
+def _lookup_text(column, needle):
+    # Only multiline lookups need CRLF equivalence; stored source text and
+    # folded cache rows remain untouched, including preexisting indexes.
+    return f'replace({column},char(13)||char(10),char(10))' if '\n' in needle else column
 
 
 def canonical_cwd(value):
@@ -234,6 +244,10 @@ def save_snapshot(store, session, thread):
 def _folded_chunks(text):
     start = 0
     while start < len(text):
+        if text.startswith('\r\n', start):
+            yield '\n', start, start + 2, False
+            start += 2
+            continue
         ascii_run = _ASCII_RUN.match(text, start)
         if ascii_run:
             end = ascii_run.end()
@@ -254,7 +268,7 @@ def _folded_chunks(text):
 
 def _snippet(text, needle):
     # ASCII normalization only changes case, so folded offsets stay exact.
-    if text.isascii():
+    if text.isascii() and '\r\n' not in text:
         position = text.casefold().find(needle)
         left = min(max(position, 0), max(len(text) - 1, 0))
         return _snippet_range(text, left, min(len(text), left + len(needle)))
@@ -263,7 +277,7 @@ def _snippet(text, needle):
     position = ''.join(chunk[0] for chunk in chunks).find(needle)
     if position < 0:
         # Rare cross-cluster compatibility composition still has a literal hit.
-        position = normalize(text).find(needle)
+        position = lookup_normalize(text).find(needle)
         left = min(max(position, 0), max(len(text) - 1, 0))
         right = min(len(text), left + len(needle))
     else:
@@ -362,13 +376,14 @@ def _desk_query(store, scoped, include_archived, needle):
     counts = {kind: count for kind, count in store.db.execute(
         'SELECT kind,count(*) ' + joined + ' GROUP BY kind', options)}
     sessions = store.db.execute('SELECT count(*) FROM sessions s WHERE ' + scope, scope_options).fetchone()[0]
-    total = store.db.execute('SELECT count(*) ' + joined + ' AND instr(r.folded,?)>0',
+    folded = _lookup_text('r.folded', needle)
+    total = store.db.execute('SELECT count(*) ' + joined + f' AND instr({folded},?)>0',
                              (*options, needle)).fetchone()[0]
     sql = '''SELECT s.id session_id,s.name name,recall_cwd(s.cwd) cwd,s.profile profile,
         s.archived archived,r.kind kind,s.thread_id thread_id,r.turn_id turn_id,
         r.item_id item_id,r.followup_id followup_id,r.text text,
         coalesce(r.updated,s.updated,0) updated,NULL item_type,NULL provider,
-        0 source,s.id sort_id,0 position,r.token token,r.status request_status,r.mode request_mode ''' + joined + ' AND instr(r.folded,?)>0'
+        0 source,s.id sort_id,0 position,r.token token,r.status request_status,r.mode request_mode ''' + joined + f' AND instr({folded},?)>0'
     coverage = {'text': 'Cached evidence from imported/opened Desk sessions and saved drafts/follow-ups; '
                 'not whole native history. Visible activity is cached up to 200,000 characters per item.',
         'sessions': sessions, 'activity_items': counts.get('activity', 0),
@@ -423,7 +438,7 @@ def search(store, q, cwd=None, include_archived=False, limit=30, offset=0):
     if cwd is not None and (not isinstance(cwd, str) or not cwd.strip()):
         raise ValueError('Choose a project folder')
     scoped = canonical_cwd(cwd) if cwd is not None else None
-    needle = normalize(q)
+    needle = lookup_normalize(q)
     with _read_snapshot(store), _query_cwds(store):
         sql, options, total, coverage = _desk_query(store, scoped, include_archived, needle)
         cursor = store.db.execute(sql + PAGE_ORDER, (*options, limit, offset))
