@@ -13,7 +13,7 @@ from codex_desk.followups import edit_followup
 from playwright.async_api import async_playwright
 from native_workbench_fixture import (
     WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER,
-    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, RESPONSE, OUTPUT, FIND_CLUE,
+    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE,
 )
 
 
@@ -87,12 +87,13 @@ async def run():
                 assert await read.evaluate('node=>node===document.activeElement')
                 await page.keyboard.press('Enter'); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
-                assert await page.locator('#history-reader-find-query').input_value() == FIND_CLUE
+                assert await page.locator('#history-reader-find-query').input_value() == RAW_FIND_CLUE.replace('\r\n', '\n')
+                await page.locator('#history-reader-find-query').fill(FIND_CLUE)
                 await page.locator('#history-reader-find-query').press('Enter')
                 await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
                 original_mark = page.locator(f'.history-reader-item[data-item-id="{ITEM}"] mark')
-                assert await original_mark.text_content() == FIND_CLUE.replace('\n', '\r\n')
-                # The copied LF clue finds raw CRLF inside the first supplied result block.
+                assert await original_mark.text_content() == RAW_FIND_CLUE
+                # The native-terminal plain clue finds raw SGR plus CRLF in the first result block.
                 # The two-block output and subsequent exact preparation QUOTE stay intact.
                 # Read its own instruction, response and full result before reusing it.
                 reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes

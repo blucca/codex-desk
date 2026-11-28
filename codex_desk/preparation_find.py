@@ -1,6 +1,6 @@
 """Literal lookup inside existing saved preparation; no parallel index or native read."""
 from .preparation import preparation_snapshot
-from .recall import canonical_cwd, lookup_normalize, _snippet, _read_snapshot
+from .recall import canonical_cwd, lookup_normalize, _sgr_lookup, _snippet, _read_snapshot
 from .turn_records import unresolved_request_query
 
 
@@ -34,7 +34,10 @@ def lookup_snapshot(store, q=None, include_archived=False, cwd=None, limit=30, o
                         for session, token, status, mode, text in store.db.execute(sql, args)}
 
             def add(row, kind, text, **identity):
-                if not isinstance(text, str) or needle not in lookup_normalize(text):
+                if not isinstance(text, str):
+                    return
+                plain = _sgr_lookup(text) if '\x1b' not in needle else None
+                if needle not in lookup_normalize(text) and (plain is None or needle not in plain):
                     return
                 snippet, match = _snippet(text, needle)
                 hits.append({'session_id': row['id'], 'kind': kind,

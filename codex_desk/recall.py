@@ -1,4 +1,5 @@
 """Literal local recall of opened Desk evidence and saved task preparation."""
+from bisect import bisect_left, bisect_right
 from contextlib import contextmanager
 import json
 import math
@@ -23,6 +24,7 @@ DELTA_TYPES = {'item/agentMessage/delta': 'agentMessage',
                'item/plan/delta': 'plan',
                'item/commandExecution/outputDelta': 'commandExecution'}
 _ASCII_RUN = re.compile(r'[\x00-\x0c\x0e-\x7f]+')
+_SGR = re.compile(r'\x1b\[[0-9;]*m')
 
 
 def normalize(value):
@@ -37,6 +39,36 @@ def _lookup_text(column, needle):
     # Only multiline lookups need CRLF equivalence; stored source text and
     # folded cache rows remain untouched, including preexisting indexes.
     return f'replace({column},char(13)||char(10),char(10))' if '\n' in needle else column
+
+
+def _sgr_projection(value):
+    """Recognize lower-case CSI SGR on original text, before case folding."""
+    parts, positions, removed, start, size, total = [], [], [], 0, 0, 0
+    for token in _SGR.finditer(value):
+        part = value[start:token.start()]
+        parts.append(part)
+        size += len(part)
+        total += token.end() - token.start()
+        positions.append(size)
+        removed.append(total)
+        start = token.end()
+    if not positions:
+        return None
+    parts.append(value[start:])
+    return ''.join(parts), positions, removed
+
+
+def _sgr_lookup(value):
+    projected = _sgr_projection(value)
+    return lookup_normalize(projected[0]) if projected is not None else None
+
+
+def _lookup_match(folded, raw, needle):
+    literal = f'instr({_lookup_text(folded, needle)},?)>0'
+    if '\x1b' in needle:
+        return literal, (needle,)
+    return ('(' + literal + f' OR (instr({raw},char(27))>0 '
+            + f'AND instr(recall_sgr_lookup({raw}),?)>0))', (needle, needle))
 
 
 def canonical_cwd(value):
@@ -142,6 +174,7 @@ def record_event(store, session, event, seq, fallback=None):
 
 def initialize(store):
     store.db.create_function('recall_normalize', 1, normalize, deterministic=True)
+    store.db.create_function('recall_sgr_lookup', 1, _sgr_lookup, deterministic=True)
     def recall_cwd(value):
         cache = getattr(store, '_recall_cwds', None)
         if cache is None:
@@ -266,18 +299,21 @@ def _folded_chunks(text):
         start = end
 
 
-def _snippet(text, needle):
+def _snippet_span(text, needle):
     # ASCII normalization only changes case, so folded offsets stay exact.
     if text.isascii() and '\r\n' not in text:
         position = text.casefold().find(needle)
-        left = min(max(position, 0), max(len(text) - 1, 0))
-        return _snippet_range(text, left, min(len(text), left + len(needle)))
+        if position < 0:
+            return None
+        return position, min(len(text), position + len(needle))
     # ASCII spans have unit-stride offsets; Unicode spans retain whole clusters.
     chunks = list(_folded_chunks(text))
     position = ''.join(chunk[0] for chunk in chunks).find(needle)
     if position < 0:
         # Rare cross-cluster compatibility composition still has a literal hit.
         position = lookup_normalize(text).find(needle)
+        if position < 0:
+            return None
         left = min(max(position, 0), max(len(text) - 1, 0))
         right = min(len(text), left + len(needle))
     else:
@@ -290,6 +326,25 @@ def _snippet(text, needle):
                 right = start + last - offset + 1 if ascii_span else end
                 break
             offset = following
+    return left, right
+
+
+def _snippet(text, needle):
+    hits = []
+    literal = _snippet_span(text, needle)
+    if literal is not None:
+        hits.append(literal)
+    projected = _sgr_projection(text) if '\x1b' not in needle else None
+    if projected is not None:
+        plain, positions, removed = projected
+        span = _snippet_span(plain, needle)
+        if span is not None:
+            left, right = span
+            before = bisect_right(positions, left) - 1
+            after = bisect_left(positions, right) - 1
+            hits.append((left + (removed[before] if before >= 0 else 0),
+                         right + (removed[after] if after >= 0 else 0)))
+    left, right = min(hits) if hits else (0, 0)
     return _snippet_range(text, left, right)
 
 
@@ -376,14 +431,14 @@ def _desk_query(store, scoped, include_archived, needle):
     counts = {kind: count for kind, count in store.db.execute(
         'SELECT kind,count(*) ' + joined + ' GROUP BY kind', options)}
     sessions = store.db.execute('SELECT count(*) FROM sessions s WHERE ' + scope, scope_options).fetchone()[0]
-    folded = _lookup_text('r.folded', needle)
-    total = store.db.execute('SELECT count(*) ' + joined + f' AND instr({folded},?)>0',
-                             (*options, needle)).fetchone()[0]
+    matching, needles = _lookup_match('r.folded', 'r.text', needle)
+    total = store.db.execute('SELECT count(*) ' + joined + ' AND ' + matching,
+                             (*options, *needles)).fetchone()[0]
     sql = '''SELECT s.id session_id,s.name name,recall_cwd(s.cwd) cwd,s.profile profile,
         s.archived archived,r.kind kind,s.thread_id thread_id,r.turn_id turn_id,
         r.item_id item_id,r.followup_id followup_id,r.text text,
         coalesce(r.updated,s.updated,0) updated,NULL item_type,NULL provider,
-        0 source,s.id sort_id,0 position,r.token token,r.status request_status,r.mode request_mode ''' + joined + f' AND instr({folded},?)>0'
+        0 source,s.id sort_id,0 position,r.token token,r.status request_status,r.mode request_mode ''' + joined + ' AND ' + matching
     coverage = {'text': 'Cached evidence from imported/opened Desk sessions and saved drafts/follow-ups; '
                 'not whole native history. Visible activity is cached up to 200,000 characters per item.',
         'sessions': sessions, 'activity_items': counts.get('activity', 0),
@@ -392,7 +447,7 @@ def _desk_query(store, scoped, include_archived, needle):
         coverage['turn_requests'] = counts['turn_request']
         coverage['text'] = coverage['text'].replace('saved drafts/follow-ups;',
             'saved drafts/follow-ups and unresolved captured task requests;')
-    return sql, (*options, needle), total, coverage
+    return sql, (*options, *needles), total, coverage
 
 
 PAGE_ORDER = ' ORDER BY updated DESC,source,sort_id,kind,position,turn_id,item_id,followup_id LIMIT ? OFFSET ?'

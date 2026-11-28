@@ -3,7 +3,7 @@ import time
 
 from .recall import (MAX_ITEM_CHARS, VISIBLE_TYPES, PAGE_ORDER, _desk_query,
                      _item_text, _search_result, _timestamp, _validate_page,
-                     _query_cwds, _read_snapshot, canonical_cwd, normalize, TOOL_PROJECTION, lookup_normalize, _lookup_text)
+                     _query_cwds, _read_snapshot, canonical_cwd, normalize, TOOL_PROJECTION, lookup_normalize, _lookup_match, _sgr_lookup)
 
 
 MAX_THREAD_CHARS = 2_000_000
@@ -91,6 +91,7 @@ class NativeRecallIndex:
         self.ensure_schema()
 
     def ensure_schema(self):
+        self.store.db.create_function('recall_sgr_lookup', 1, _sgr_lookup, deterministic=True)
         with self.store.lock, self.store.db:
             self.store.db.execute('''CREATE TABLE IF NOT EXISTS native_recall_threads(
                 thread_id TEXT PRIMARY KEY NOT NULL, cwd TEXT, title TEXT NOT NULL,
@@ -318,8 +319,9 @@ class NativeRecallIndex:
         # A submitted exact folder can use the retained cwd index before
         # reading item bodies; an optional-OR predicate scans every project.
         joined += 't.cwd=? AND ' if scoped is not None else ''
-        joined += 'instr(' + _lookup_text('i.normalized_text', needle) + ',?)>0'
-        options = (scoped, needle) if scoped is not None else (needle,)
+        matching, needles = _lookup_match('i.normalized_text', 'i.visible_text', needle)
+        joined += matching
+        options = (scoped, *needles) if scoped is not None else needles
         if excluded:
             joined += ' AND t.thread_id NOT IN (' + ','.join('?' for _ in excluded) + ')'
             options += excluded

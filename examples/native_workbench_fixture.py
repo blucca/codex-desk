@@ -21,7 +21,8 @@ QUOTE = 'Retry budget: 2 attempts. Café🙂 remains exact.'
 DRAFT = 'Keep B as an unsent Plan while checking the original.'
 NEWER = 'Newer unsent Plan — keep this after the completed request.'
 FIND_CLUE = 'Original beginning\nOriginal numbered source line 🌱'
-OUTPUT = 'Original beginning\r\n' + ('Original numbered source line 🌱\n' * 900) + QUOTE + '\nOriginal end'
+RAW_FIND_CLUE = 'Original \x1b[32mbeginning\x1b[m\r\nOriginal numbered source line 🌱'
+OUTPUT = RAW_FIND_CLUE + '\n' + ('Original numbered source line 🌱\n' * 899) + QUOTE + '\nOriginal end'
 
 
 class WorkbenchFixture(NativeHTTPFixture):
