@@ -74,7 +74,7 @@ For later launches, use `codex-desk` in the activated environment, or `.\.venv\S
 Pick one old investigation you would otherwise repeat:
 
 1. **Find a decision in past work → Index existing Codex history**.
-2. Search a phrase you remember. **Read original conversation** opens that exact result, including work whose project folder is gone.
+2. Search a phrase you remember, or paste adjacent lines from an earlier command result. Enter searches; Shift+Enter adds a line. **Read original conversation** opens that exact result, including work whose project folder is gone.
 3. **Read containing task → Read this task response**, then **Read this task’s evidence → Read full original item**. Compare the answer with its supplied command/tool result and choose today’s next check.
 
 Know the title or native thread ID? Use **Browse all conversations** instead of indexing. In a known native thread, `codex resume <SESSION_ID>` → **F3** finds the remembered command-result text; read its task response and compare the supplied result. Desk’s browser sample starts with an unknown title and finds `case=400_then_200` across explicitly indexed histories. Use the same checked native executable and home as the original read; the linked steps cover bundled readers and `--codex-home` overrides. [Native Find steps](docs/choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk). When one conversation fills the search results, **Group matches by conversation** helps you choose another source. **Back to search** keeps your submitted query and result page.

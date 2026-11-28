@@ -60,7 +60,7 @@ async def run():
                 await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 original_preparation = fixture.prepared()
                 await page.locator('#search-saved-content').click()
-                await page.locator('#recall-query').fill('retry budget')
+                await page.locator('#recall-query').fill(QUOTE+'\nOriginal end')
                 await page.locator('#recall-query').press('Enter')
                 await page.wait_for_function("$('recall-summary').textContent.includes('not indexed yet')")
                 fixture.fail_history_once = True
@@ -74,7 +74,7 @@ async def run():
                 await page.locator('#search-saved-content').click()
                 await page.wait_for_function("!$('recall-index-error').hidden")
                 assert len(fixture.history_calls) == reads
-                await page.locator('#recall-query').fill('retry budget')
+                await page.locator('#recall-query').fill(QUOTE+'\nOriginal end')
                 await page.locator('#recall-query').press('Enter')
                 await page.locator('#recall-index-retry').click()
                 await page.wait_for_function("$('recall-index-error').hidden&&$('recall-results').querySelector('.recall-read')")
@@ -87,6 +87,7 @@ async def run():
                 assert await read.evaluate('node=>node===document.activeElement')
                 await page.keyboard.press('Enter'); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
+                assert await page.locator('#history-reader-find-query').input_value() == QUOTE+'\nOriginal end'
                 # Read this result's own instruction, response and command before reusing it.
                 reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
                 await page.locator(f'.history-reader-item[data-item-id="{ITEM}"] .history-reader-task-open').click()
