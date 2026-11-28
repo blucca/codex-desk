@@ -63,14 +63,33 @@ From the repository root:
 python3 examples/find_native_answer.py examples/native-answer-snapshot.json "retry budget"
 ```
 
-The [synthetic snapshot](../examples/native-answer-snapshot.json) contains an assistant answer, matching command output and a command with null output. Expected output:
+The [synthetic snapshot](../examples/native-answer-snapshot.json) supplies the question, response and exact runnable Python probe from the [two-case browser sample](find-past-answer.md#first-task-read-the-decision-and-its-own-evidence). The stub compares injected 503→200 and 400→200 responses with a cap of two simulated attempts. A separate no-output command keeps the null-output example. Expected output:
 
 ```json
-{"threadId": "synthetic-checkout-thread", "turnId": "synthetic-turn", "itemId": "synthetic-answer", "preview": "RETRY BUDGET: retain the original retry limit."}
-{"threadId": "synthetic-checkout-thread", "turnId": "synthetic-turn", "itemId": "synthetic-command", "preview": "Retry budget verified: 2 attempts retained."}
+{"threadId": "synthetic-checkout-thread", "turnId": "synthetic-turn", "itemId": "synthetic-answer", "preview": "The retry budget is two total simulated attempts: the initial simulated attempt plus at most one retry. This synthetic stub maps HTTP 503 to transient; 503→200 took two simulated attempts. It maps HTT"}
 ```
 
-Search uses NFKC normalization followed by casefold and literal substring matching. Fullwidth `ＲＥＴＲＹ ＢＵＤＧＥＴ` returns the same two IDs. The phrase `.*` returns zero matches: punctuation is literal. Null text/output is treated as empty. Preview text and IDs stay in their original form.
+`retry budget` occurs in the response, so this query returns `synthetic-answer`. To find the command output directly, search `case=503_then_200`; that returns `synthetic-command` in the same `synthetic-checkout-thread` / `synthetic-turn`.
+
+Search uses NFKC normalization followed by casefold and literal substring matching. Fullwidth `ＲＥＴＲＹ ＢＵＤＧＥＴ` returns the same answer ID. The phrase `.*` returns zero matches: punctuation is literal. Null text/output is treated as empty. Preview text and IDs stay in their original form.
+
+### Read the matching task's own evidence
+
+The search preview is the first 200 original characters, not the full answer or result. In the snapshot's `synthetic-turn`, read `synthetic-question`, the full `synthetic-answer`, and `synthetic-command`'s `command` and `aggregatedOutput`. The stored command is the same runnable [injected-status probe](../examples/browser-preview.md#rerun-the-two-case-policy-probe). Its captured output is:
+
+```text
+SYNTHETIC checkout retry-policy stub — café🙂.
+budget_total_attempts=2 (initial call plus at most one retry)
+case=503_then_200 first_error_class=transient attempts=2 observed=503,200 final_status=200
+case=400_then_200 first_error_class=permanent attempts=1 observed=400 final_status=400
+covered=injected HTTP 503/400/200 mapping only
+```
+
+Carry this next-check note back to the task:
+
+> The earlier stub capped total simulated attempts at two: 503→200 retried once; 400 stopped after one simulated attempt. First identify today's actual error status/code and its class mapping; keep the fresh-network/root-cause check.
+
+For your own known native thread, `codex resume <SESSION_ID>` → **F3** reaches the response and detailed command output without a Desk install. Read that original's answer and supplied result before choosing today's check. [Native Find steps](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
 
 ## Use a native snapshot
 

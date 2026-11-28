@@ -1,7 +1,7 @@
 {
   "thread": {
     "id": "synthetic-checkout-thread",
-    "name": "Synthetic retry-budget example",
+    "name": "Synthetic retry-policy investigation",
     "cwd": "/synthetic/checkout",
     "turns": [
       {
@@ -9,22 +9,33 @@
         "status": "completed",
         "items": [
           {
+            "id": "synthetic-question",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "In the synthetic checkout retry-policy stub, compare injected 503→200 and 400→200 responses. How many total simulated attempts does each make with a cap of two, and which error class permits retrying?"
+              }
+            ]
+          },
+          {
             "id": "synthetic-answer",
             "type": "agentMessage",
-            "text": "RETRY BUDGET: retain the original retry limit."
+            "text": "The retry budget is two total simulated attempts: the initial simulated attempt plus at most one retry. This synthetic stub maps HTTP 503 to transient; 503→200 took two simulated attempts. It maps HTTP 400 to permanent; 400→200 stopped after one simulated attempt at 400. The probe covers those injected HTTP sequences. The next real investigation still needs the actual error’s status/code and its class mapping, followed by a fresh network/root-cause check.",
+            "phase": "final_answer"
           },
           {
             "id": "synthetic-command",
             "type": "commandExecution",
-            "command": "synthetic-checkout-test",
+            "command": "python3 - <<'PY'\nBUDGET = 2\nPOLICY = {503: \"transient\", 400: \"permanent\", 200: \"ok\"}\n\ndef observe(responses):\n    seen = []\n    for status in responses[:BUDGET]:\n        seen.append(status)\n        if POLICY[status] != \"transient\":\n            break\n    return seen\n\nprint(\"SYNTHETIC checkout retry-policy stub — café🙂.\")\nprint(f\"budget_total_attempts={BUDGET} (initial call plus at most one retry)\")\nfor responses in ([503, 200], [400, 200]):\n    seen = observe(responses)\n    case = \"_then_\".join(map(str, responses))\n    observed = \",\".join(map(str, seen))\n    print(f\"case={case} first_error_class={POLICY[responses[0]]} attempts={len(seen)} observed={observed} final_status={seen[-1]}\")\nprint(\"covered=injected HTTP 503/400/200 mapping only\")\nPY",
             "status": "completed",
             "exitCode": 0,
-            "aggregatedOutput": "Retry budget verified: 2 attempts retained."
+            "aggregatedOutput": "SYNTHETIC checkout retry-policy stub — café🙂.\nbudget_total_attempts=2 (initial call plus at most one retry)\ncase=503_then_200 first_error_class=transient attempts=2 observed=503,200 final_status=200\ncase=400_then_200 first_error_class=permanent attempts=1 observed=400 final_status=400\ncovered=injected HTTP 503/400/200 mapping only\n"
           },
           {
             "id": "synthetic-null-output",
             "type": "commandExecution",
-            "command": "synthetic-empty-output-test",
+            "command": "python3 -c 'pass'",
             "status": "completed",
             "exitCode": 0,
             "aggregatedOutput": null
