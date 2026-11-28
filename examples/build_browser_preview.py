@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shlex
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +36,7 @@ def child_original():
                 {'id': 'sample-child-question', 'type': 'userMessage', 'content': [{'type': 'text',
                  'text': 'Inspect the reported retry result and retain the decisive original evidence.'}]},
                 {'id': CHILD_ITEM, 'type': 'agentMessage', 'phase': 'final_answer', 'text': text},
-                {'id': 'sample-child-evidence', 'type': 'commandExecution', 'command': 'printf sample-child',
+                {'id': 'sample-child-evidence', 'type': 'commandExecution', 'command': "printf 'Sample %s command evidence: %s — %s.' child 'independent original' 'café🙂'",
                  'status': 'completed', 'exitCode': 0,
                  'aggregatedOutput': 'Sample child command evidence: independent original — café🙂.'}]}]}
 
@@ -83,7 +84,7 @@ def sample_threads():
             'turns': [{'id': f'sample-{name}-turn', 'status': 'completed', 'items': [
                 {'id': f'sample-{name}-question', 'type': 'userMessage', 'content': [{'type': 'text', 'text': CHECKOUT_QUESTION if name == 'checkout' else f'Review the {name} decision and retain one useful next step.'}]},
                 {'id': f'sample-{name}-answer', 'type': 'agentMessage', 'text': answer},
-                {'id': f'sample-{name}-evidence', 'type': 'commandExecution', 'command': CHECKOUT_COMMAND if name == 'checkout' else f'printf sample-{name}',
+                {'id': f'sample-{name}-evidence', 'type': 'commandExecution', 'command': CHECKOUT_COMMAND if name == 'checkout' else f"printf 'Sample %s command evidence: %s — %s.' {shlex.quote(name)} 'retained result' 'café🙂'",
                  'status': 'completed', 'exitCode': 0,
                  'aggregatedOutput': CHECKOUT_OUTPUT if name == 'checkout' else f'Sample {name} command evidence: retained result — café🙂.'}]}]})
     result[0]['turns'][0]['items'].append(linked_item())
@@ -97,6 +98,11 @@ def reading_fixture():
     prior = threads[0]['turns'][0]
     prior['items'][2]['aggregatedOutput'] = '\n'.join(
         f'Sample command line {n:04d} — café 项目 🌱 retains its original result.' for n in range(950))
+    prior['items'][2]['command'] = """python3 - <<'PY'
+import sys
+sys.stdout.write("\\n".join(
+    f"Sample command line {n:04d} — café 项目 🌱 retains its original result." for n in range(950)))
+PY"""
     prior['items'].insert(-1,
         {'id': 'sample-checkout-mcp', 'type': 'mcpToolCall', 'server': 'sample',
          'tool': 'read_saved_result', 'status': 'completed', 'arguments': {'project': 'checkout'},
