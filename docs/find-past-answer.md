@@ -2,13 +2,13 @@
 
 Before repeating a Codex investigation, find the original task’s decision and inspect what its supplied command or tool actually reported. Start with a remembered phrase, title or native conversation ID.
 
-[Try the interactive browser sample](https://blucca.github.io/codex-desk/demo/) — use a synthetic two-case checkout retry-policy probe to choose the next investigation step. Search `retry budget`, read the exact task’s response and compare its Python command with the captured output. No install is needed; sample preparation stays in this browser.
+[Try the interactive browser sample](https://blucca.github.io/codex-desk/demo/) — use a synthetic two-case checkout retry-policy probe to choose the next investigation step. Search the printed result label `case=400_then_200`, read that command’s containing task and response, then compare both captured probe cases. No install is needed; sample preparation stays in this browser.
 
 ## First task: read the decision and its own evidence
 
-In the synthetic scenario, a checkout failure has returned. You are considering raising the budget from two simulated attempts to three, but remember only **retry budget**, not the conversation title. Before changing the cap, find what the earlier investigation checked.
+In the synthetic scenario, a checkout failure has returned. You are considering raising the budget from two simulated attempts to three, but remember only the printed result label **case=400_then_200**, not the conversation title. Before changing the cap, find that command result and what the earlier investigation checked.
 
-1. Choose **Find a decision in past work → Index existing Codex history**, search `retry budget`, then choose the matching response’s **Read original conversation**. For your own history, search a phrase from the investigation you need; a known ID or title can use [direct original lookup](find-original-by-id-or-instruction.md).
+1. Choose **Find a decision in past work → Index existing Codex history**, search `case=400_then_200`, then choose the matching command result’s **Read original conversation**. For your own history, search a phrase from the investigation you need; a known ID or title can use [direct original lookup](find-original-by-id-or-instruction.md).
 2. Choose **Read containing task** to read the original question: compare injected **503→200** and **400→200** responses with a cap of two. **Read this task response** explains that the budget counts the initial simulated attempt plus at most one retry.
 3. Choose **Read this task’s evidence → Read full original item**. Read the runnable Python command and its captured output (exit 0):
 
@@ -30,12 +30,14 @@ Select the relevant response or output excerpt and choose **Copy excerpt with so
 
 That next-step note finishes this history-read task. Continuing the conversation, saving a draft and returning later are optional. [Task help](https://github.com/blucca/codex-desk/issues/new?template=task-help.yml) asks for your investigation, the step reached, and its evidence or first blocker.
 
-[Watch the synthetic first-task walkthrough](first-task.gif) — remembered phrase → exact answer → two-case output → identify the error class and keep the fresh-network/root-cause check.
+[Watch the synthetic first-task walkthrough](first-task.gif) — printed result label → matching command result → its exact task response → both probe cases → identify the error class and keep the fresh-network/root-cause check.
 
 ### If you already know the native thread
 
-`codex resume <SESSION_ID>` → **F3** → `retry budget` finds the same response and detailed command output within that native conversation, supporting the same next-step decision. Desk’s sample begins with an unknown conversation title: explicitly index histories, select the matching source, then read its exact containing task. [Native Find steps and bindings](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
+`codex resume <SESSION_ID>` → **F3** → `case=400_then_200` finds the same detailed command result within that native conversation. Read its task’s response and compare both cases for the same next-step decision. Desk’s sample begins with an unknown conversation title: explicitly index histories, select the matching command result, then read its exact containing task. [Native Find steps and bindings](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
 Use the same checked executable and native home as the original read; the linked steps cover bundled Desktop readers and a home passed to Desk through `--codex-home`.
+
+The label `case=400_then_200` is generated from the injected statuses and appears only in the sample command’s stdout. Codex 0.171’s experimental global message search and message-occurrence API search user/assistant text; Desk’s explicit local index also searches supplied command/tool text in its bounded history window. [Native search scopes](native-history-search-example.md#choose-the-native-search-scope-first-codex-0171).
 
 ## If the original supplies messages but no command result
 
@@ -86,7 +88,7 @@ The live catalog and original reader use `--codex-home`, otherwise `CODEX_HOME`,
 
 1. **Open content search.** On the first screen choose **Find a decision in past work**. In an open workbench, use **Search saved content** in the sidebar.
 2. **Index unopened history.** Choose **Index existing Codex history**. This explicitly reads up to 200 recently updated native conversations into Desk's local cache. Watch the seen/indexed/unchanged/failed counts, then open **Index coverage and text limits** to see the retained coverage. Indexing does not create Desk conversation bindings or send a task.
-3. **Search a remembered phrase.** Keep **All indexed projects** for the first search. Enter 2–200 characters actually present in your past answer or tool output—for example, `retry budget`—and choose **Search** or press Enter. You can submit the query while indexing; the explicit scan's completion refreshes an unchanged submitted query once while the search dialog stays active. Search is literal, case-insensitive and Unicode-normalized. Choose an available **Project folder (optional)** to narrow subsequent searches to an exact folder. After editing the phrase or scope, choose **Search** to submit those changes.
+3. **Search a remembered phrase.** Keep **All indexed projects** for the first search. Enter 2–200 characters actually present in your past answer or tool output—for example, `case=400_then_200`—and choose **Search** or press Enter. You can submit the query while indexing; the explicit scan's completion refreshes an unchanged submitted query once while the search dialog stays active. Search is literal, case-insensitive and Unicode-normalized. Choose an available **Project folder (optional)** to narrow subsequent searches to an exact folder. After editing the phrase or scope, choose **Search** to submit those changes.
 4. **Read the original evidence.** Check the result's conversation, project folder and snippet, then choose **Read original conversation** on an indexed native result or a cached activity result with its original thread. The read-only reader opens its exact original turn/item and highlights the saved phrase. It works even after the project folder has been removed, without importing or resuming the thread. Your selected task and draft stay unchanged. **Next matches** / **Previous matches** reaches later result pages. **Back to search** or **Close** returns to the same query, page and results.
 5. **Continue only when ready.** Choose **Continue this conversation** to resume the original native thread with **Current Codex settings**. The saved project folder must exist for this step. Write your next instruction and wait for **Draft saved locally**, or choose **Save as follow-up**. Use **Run task** or **Send next** when ready; relaunching with the same state directory restores the preparation. For Desk-cached work, **Open matching activity** uses its saved binding and profile.
 

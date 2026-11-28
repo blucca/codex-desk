@@ -1,10 +1,10 @@
 # Codex Desk：找回旧答案，先阅读，再继续任务
 
-记得答案中的一句话，却忘了会话标题？用已有的 Codex CLI 和登录，索引本机历史、查找文字并阅读原会话；准备好后再续接同一个任务。界面目前使用英文，下面保留实际按钮名称。
+记得答案或工具结果中的一段文字，却忘了会话标题？用已有的 Codex CLI 和登录，索引本机历史、查找文字并阅读原会话；准备好后再续接同一个任务。界面目前使用英文，下面保留实际按钮名称。
 
-[免安装交互示例](https://blucca.github.io/codex-desk/demo/)：在合成的结账重试场景中，故障再次出现，正在考虑把两次模拟尝试上限改为三次。只记得 `retry budget`，却忘了会话标题？找回准确的任务回答，检查 Python 探针的两个注入响应案例：503→200 进行了两次模拟尝试，400→200 在第一次模拟尝试后停止。调整上限前，先核对今天实际错误的状态／代码及分类映射，保留新的网络／根因检查。示例准备保存在当前浏览器；使用自己的 Codex 历史时按下方安装。
+[免安装交互示例](https://blucca.github.io/codex-desk/demo/)：在合成的结账重试场景中，故障再次出现，正在考虑把两次模拟尝试上限改为三次。只记得旧探针输出中的 `case=400_then_200`，却忘了会话标题？先找回那条命令结果，再阅读它所属任务的回答，比较 Python 探针的两个注入响应案例：503→200 进行了两次模拟尝试，400→200 在第一次模拟尝试后停止。调整上限前，先核对今天实际错误的状态／代码及分类映射，保留新的网络／根因检查。示例准备保存在当前浏览器；使用自己的 Codex 历史时按下方安装。
 
-[合成的首次任务示例：查找短语 → 阅读准确回答 → 对照两案例输出 → 核对错误分类，保留新的网络／根因检查](first-task.gif)
+[合成的首次任务示例：查找输出标签 → 命令结果 → 所属任务的准确回答 → 对照两案例输出 → 核对错误分类，保留新的网络／根因检查](first-task.gif)
 
 ## 1. 安装并启动
 
@@ -30,7 +30,7 @@ uvx --refresh --prerelease allow codex-desk@latest
 
 以后仍用普通的 `uvx --prerelease allow codex-desk` 启动。更新和以后启动时，都附上原有的 `--codex`、`--codex-home`、`--state-dir` 和 `--port` 参数；保持同一 state directory，会话、索引、草稿和准备列表留在原数据库。uvx 选中的 Desk 软件包版本用 `uvx --prerelease allow codex-desk --version` 查看；原生版本用启动时所选可执行文件的 `--version` 检查。独立 CLI 使用 `codex --version`，Desktop 内置版本按上方系统指南检查。
 
-## 2. 按答案中的文字查找
+## 2. 按答案或工具结果中的文字查找
 
 已有原生 thread ID 时，用 **Browse all conversations** → **Native conversation ID**
 → **Read original by ID** 直接阅读；记得标题时用 **Search titles**。已打开的原文中，
@@ -61,9 +61,9 @@ uvx --refresh --prerelease allow codex-desk@latest
 ### 首次任务：读出决策，再检查该任务自己的结果
 
 合成场景中的结账故障再次出现。今天准备把模拟尝试上限从两次提高到三次，
-但只记得 **retry budget**，不记得标题；先找回旧调查实际检查了什么。
+但只记得旧探针打印的输出标签 **case=400_then_200**，不记得标题；先找回那条命令结果，核对旧调查实际检查了什么。
 
-1. 按第 2 节明确索引并搜索 `retry budget`，从匹配回答点击 **Read original conversation**。
+1. 按第 2 节明确索引并搜索 `case=400_then_200`，从匹配命令结果点击 **Read original conversation**。
 2. 点击 **Read containing task** 核对原指令：比较注入的 **503→200** 和 **400→200** 响应，模拟尝试上限为两次。用 **Read this task response** 阅读回答；两次总模拟尝试包含首次模拟尝试，以及最多一次重试。
 3. 点击 **Read this task’s evidence → Read full original item**，阅读可运行的 Python 命令及其已捕获输出（退出码 0）：
 
@@ -94,10 +94,12 @@ uvx --refresh --prerelease allow codex-desk@latest
 
 ### 已知原生会话时，直接用原生 F3
 
-运行 `codex resume <SESSION_ID>`，按 **F3** 并查找 `retry budget`，可以在该原生会话中
-读到同一回答和详细命令输出，作出相同的下一步决定。Desk 示例从忘记标题、只记得短语
-开始：明确索引多个历史，选择匹配来源，再阅读准确的所属任务。
-[原生 Find 操作与快捷键](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk)。
+运行 `codex resume <SESSION_ID>`，按 **F3** 并查找 `case=400_then_200`，可以在该原生会话中
+找到同一条详细命令结果；再阅读所属任务的回答并比较两个案例，作出相同的下一步决定。
+Desk 示例从忘记标题、只记得输出标签开始：明确索引多个历史，选择匹配命令结果，再阅读准确的所属任务。
+沿用原文阅读时同一个已检查的可执行文件和原生目录；[原生 Find 操作与快捷键](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk)包含 Desktop 内置程序和 Desk `--codex-home` 的对应步骤。
+
+`case=400_then_200` 由注入的状态生成，只出现在示例命令的 stdout 中。Codex 0.171 的实验性全局消息搜索和消息出现位置 API 搜索用户／助手文字；Desk 的明确本地索引还搜索其有限历史窗口中提供的命令／工具文字。[原生搜索范围](native-history-search-example.md#choose-the-native-search-scope-first-codex-0171)。
 
 ### 已知标题，或会话不在近期索引里
 
