@@ -51,6 +51,11 @@ async def run():
         with patch.object(product, '_NativeReader', fixture.reader_type):
             try:
                 await page.goto(fixture.url)
+                await page.locator('#home-content').wait_for(state='visible')
+                assert 'which check to change or skip today' in await page.locator('#welcome').inner_text()
+                await page.locator('#home-content').click()
+                assert await page.locator('#recall').evaluate('node=>node.open')
+                await page.locator('#recall-close').click()
                 await page.locator(f'.session-row[data-session="{fixture.identifier}"] .session').click()
                 await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 original_preparation = fixture.prepared()
@@ -73,7 +78,14 @@ async def run():
                 await page.locator('#recall-query').press('Enter')
                 await page.locator('#recall-index-retry').click()
                 await page.wait_for_function("$('recall-index-error').hidden&&$('recall-results').querySelector('.recall-read')")
-                await page.locator('#recall-results .recall-read').click(); await ready(page)
+                await page.locator('#recall-grouped').check()
+                await page.locator('#recall-search').click()
+                group = page.locator('#recall-results .recall-group').first
+                await group.focus(); await page.keyboard.press('Enter')
+                read = page.locator('#recall-results .recall-read').first
+                await read.wait_for()
+                assert await read.evaluate('node=>node===document.activeElement')
+                await page.keyboard.press('Enter'); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
                 # Read this result's own instruction, response and command before reusing it.
                 reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
