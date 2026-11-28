@@ -1,13 +1,13 @@
 # Codex Desk
 
-**Find an earlier Codex investigation before repeating it.** Search your recent local history, read the exact task’s response and its own supplied command or tool results, then decide which check to change or skip. Continue in the same native thread when you need to.
+**Find an earlier Codex investigation before repeating it.** Search your recent local history, read the exact task’s response and its own supplied command or tool results, then choose the next check from that evidence. Continue in the same native thread when you need to.
 
 
-**[Try the browser sample — no install](https://blucca.github.io/codex-desk/demo/)**: search `retry budget`, read the checkout task’s response, then inspect its `printf sample-checkout` command and reported result. Optional: continue the sample conversation, save a draft, then reload to return. Sample preparation stays in this browser. Use the installer below for your own Codex history.
+**[Try the browser sample — no install](https://blucca.github.io/codex-desk/demo/)**: in a synthetic checkout case, a failure has returned and a third simulated attempt is being considered. You remember `retry budget`, not the conversation title. Find the task’s response and Python probe: the stub’s 503→200 case used two simulated attempts; 400→200 stopped after one simulated attempt. Before changing the cap, check today’s actual error status/code and its class mapping; keep the fresh-network/root-cause check. Sample preparation stays in this browser. Use the installer below for your own Codex history.
 
-![Find a remembered decision, read its exact answer and inspect that task’s own command result](https://raw.githubusercontent.com/blucca/codex-desk/4b0df6cb53748c7496ec1a9638ac8a879043297a/docs/first-task.gif)
+![Find the synthetic retry-policy investigation, read its answer and compare the two injected-status results](https://raw.githubusercontent.com/blucca/codex-desk/main/docs/first-task.gif)
 
-*20-second synthetic checkout walkthrough: search “retry budget” → read the exact answer → inspect its own command result. Decide which check to change or skip; continuing is optional.*
+*Synthetic checkout walkthrough: search “retry budget” → read the exact answer → compare the two-case probe. Next: identify today’s error class; keep the fresh-network/root-cause check. Continuing is optional.*
 
 <a name="development-preview"></a>
 
@@ -25,7 +25,7 @@ The current version is an alpha, so `--prerelease allow` selects the preview fro
 
 Keep that terminal running. Desk opens the **complete launch URL printed in that terminal** in your browser (normally at `http://127.0.0.1:8787`). Run the same command next time and open its newly printed URL; your saved conversations and drafts remain local.
 
-For your first task, pick one earlier investigation you would otherwise repeat. Choose **Find a decision in past work → Index existing Codex history**, enter a remembered phrase and choose **Search**, then **Read original conversation**. From the matching response or tool item, choose **Read containing task → Read this task’s evidence** to inspect the results supplied for that task. If its original supplies only messages, read the response; keep any check that still needs the missing command or tool result. Decide which check to change or skip; continuing the conversation is optional. [First-task guide](https://github.com/blucca/codex-desk/blob/main/docs/find-past-answer.md#first-task-read-the-decision-and-its-own-evidence). [Expected history missing?](https://github.com/blucca/codex-desk/blob/main/docs/find-past-answer.md#if-your-expected-investigation-is-missing)
+For your first task, pick one earlier investigation you would otherwise repeat. Choose **Find a decision in past work → Index existing Codex history**, enter a remembered phrase and choose **Search**, then **Read original conversation**. From the matching response or tool item, choose **Read containing task → Read this task response**, then **Read this task’s evidence → Read full original item** to compare the answer with its supplied result. If its original supplies only messages, read the response; keep any check that still needs the missing command or tool result. Choose the next check from what that task actually established; continuing the conversation is optional. [First-task guide](https://github.com/blucca/codex-desk/blob/main/docs/find-past-answer.md#first-task-read-the-decision-and-its-own-evidence). [Expected history missing?](https://github.com/blucca/codex-desk/blob/main/docs/find-past-answer.md#if-your-expected-investigation-is-missing)
 
 If that address is already in use, use the complete URL in the existing Desk terminal to reopen that running server. To replace it with an updated version, stop its terminal with **Ctrl+C** before relaunching. To use a different port, append `--port 8788` to the launch command. An occupied port does not create or change Desk state.
 
@@ -75,9 +75,9 @@ Pick one old investigation you would otherwise repeat:
 
 1. **Find a decision in past work → Index existing Codex history**.
 2. Search a phrase you remember. **Read original conversation** opens that exact result, including work whose project folder is gone.
-3. **Read containing task → Read this task’s evidence** shows its own response and supplied command/tool results. Decide which check to change or skip today.
+3. **Read containing task → Read this task response**, then **Read this task’s evidence → Read full original item**. Compare the answer with its supplied command/tool result and choose today’s next check.
 
-Know the title or native thread ID? Use **Browse all conversations** instead of indexing. When one conversation fills the search results, **Group matches by conversation** helps you choose another source. **Back to search** keeps your submitted query and result page.
+Know the title or native thread ID? Use **Browse all conversations** instead of indexing. In a known native thread, `codex resume <SESSION_ID>` → **F3** → your remembered phrase reaches the same response and detailed command output. Desk’s browser sample starts with an unknown title and selects the exact task across indexed histories. [Native Find steps](docs/choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk). When one conversation fills the search results, **Group matches by conversation** helps you choose another source. **Back to search** keeps your submitted query and result page.
 
 Continuing is optional. **Continue this conversation** resumes the same native thread when its project folder exists. Prepare an unsent Work/Plan draft, save paused follow-ups, or carry a reviewed source excerpt into another task. A saved evidence reference returns to the original and then to the same preparation. Relaunch with the same state directory to keep saved work; use the newly printed complete URL.
 

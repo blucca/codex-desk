@@ -40,9 +40,40 @@ def child_original():
                  'aggregatedOutput': 'Sample child command evidence: independent original — café🙂.'}]}]}
 
 
+CHECKOUT_QUESTION = 'In the synthetic checkout retry-policy stub, compare injected 503→200 and 400→200 responses. How many total simulated attempts does each make with a cap of two, and which error class permits retrying?'
+CHECKOUT_RESPONSE = 'The retry budget is two total simulated attempts: the initial simulated attempt plus at most one retry. This synthetic stub maps HTTP 503 to transient; 503→200 took two simulated attempts. It maps HTTP 400 to permanent; 400→200 stopped after one simulated attempt at 400. The probe covers those injected HTTP sequences. The next real investigation still needs the actual error’s status/code and its class mapping, followed by a fresh network/root-cause check.'
+CHECKOUT_COMMAND = """python3 - <<'PY'
+BUDGET = 2
+POLICY = {503: "transient", 400: "permanent", 200: "ok"}
+
+def observe(responses):
+    seen = []
+    for status in responses[:BUDGET]:
+        seen.append(status)
+        if POLICY[status] != "transient":
+            break
+    return seen
+
+print("SYNTHETIC checkout retry-policy stub — café🙂.")
+print(f"budget_total_attempts={BUDGET} (initial call plus at most one retry)")
+for responses in ([503, 200], [400, 200]):
+    seen = observe(responses)
+    case = "_then_".join(map(str, responses))
+    observed = ",".join(map(str, seen))
+    print(f"case={case} first_error_class={POLICY[responses[0]]} attempts={len(seen)} observed={observed} final_status={seen[-1]}")
+print("covered=injected HTTP 503/400/200 mapping only")
+PY"""
+CHECKOUT_OUTPUT = """SYNTHETIC checkout retry-policy stub — café🙂.
+budget_total_attempts=2 (initial call plus at most one retry)
+case=503_then_200 first_error_class=transient attempts=2 observed=503,200 final_status=200
+case=400_then_200 first_error_class=permanent attempts=1 observed=400 final_status=400
+covered=injected HTTP 503/400/200 mapping only
+"""
+
+
 def sample_threads():
     projects = [
-        ('checkout', 'Sample checkout retry decision', 'Keep the retry budget at two attempts. Retry only transient failures; preserve the original timeout result.'),
+        ('checkout', 'Sample checkout retry decision', CHECKOUT_RESPONSE),
         ('docs', 'Sample documentation review', 'The installation section should show the launch command before configuration details.'),
         ('mobile', 'Sample mobile layout check', 'At 390 pixels, keep the next-task buttons visible and let long paths wrap.')]
     result = []
@@ -50,11 +81,11 @@ def sample_threads():
         result.append({'id': f'sample-{name}-thread', 'name': title, 'cwd': f'/sample/projects/{name}',
             'cwdExists': True, 'modelProvider': 'sample', 'updatedAt': 1795650000,
             'turns': [{'id': f'sample-{name}-turn', 'status': 'completed', 'items': [
-                {'id': f'sample-{name}-question', 'type': 'userMessage', 'content': [{'type': 'text', 'text': f'Review the {name} decision and retain one useful next step.'}]},
+                {'id': f'sample-{name}-question', 'type': 'userMessage', 'content': [{'type': 'text', 'text': CHECKOUT_QUESTION if name == 'checkout' else f'Review the {name} decision and retain one useful next step.'}]},
                 {'id': f'sample-{name}-answer', 'type': 'agentMessage', 'text': answer},
-                {'id': f'sample-{name}-evidence', 'type': 'commandExecution', 'command': f'printf sample-{name}',
+                {'id': f'sample-{name}-evidence', 'type': 'commandExecution', 'command': CHECKOUT_COMMAND if name == 'checkout' else f'printf sample-{name}',
                  'status': 'completed', 'exitCode': 0,
-                 'aggregatedOutput': f'Sample {name} command evidence: retained result — café🙂.'}]}]})
+                 'aggregatedOutput': CHECKOUT_OUTPUT if name == 'checkout' else f'Sample {name} command evidence: retained result — café🙂.'}]}]})
     result[0]['turns'][0]['items'].append(linked_item())
     result.append(child_original())
     return result
@@ -101,7 +132,7 @@ def build(output, embedded=False, session_reading_fixture=False):
     html = (assets / 'index.html').read_text()
     html = re.sub(r'(src|href)="/([^"/]+)"', r'\1="./\2"', html)
     html = html.replace('<title>Codex Desk</title>', '<title>Try Codex Desk — interactive browser sample</title><meta name="description" content="Find the sample retry decision, read its task response and own command result. Try the real interface without installing; preparation and return are optional."><link rel="canonical" href="'+PUBLIC+'">')
-    banner = '''<section id="preview-banner" aria-label="Browser sample preview"><div><strong>Codex Desk · find an earlier investigation · sample preview</strong><p>First task: <b>Find the sample answer</b> → <b>Index existing Codex history</b> → <b>Search</b> → <b>Read original conversation</b>. Read the <b>retry budget</b> response, then <b>Read containing task</b> → <b>Read this task’s evidence</b> to inspect <code>printf sample-checkout</code> and its reported result.</p><p>For your own investigation, use its original evidence to decide which check to change or skip. Continuing, saving a draft and reloading to return are optional.</p><details><summary>Optional original-review rehearsals</summary><p>Have a source ID? In <b>Browse existing Codex sessions</b>, read <code>sample-child-thread</code> by ID. Open its task context and find <code>reported retry result</code> in supplied instructions.</p><p>Revisit: choose <b>Archived native conversations</b>, search <b>linked retry original</b>, read its later passage, close it, then explicitly reopen by title or known ID. Reload keeps the reading place, not an open original.</p><p>Follow this synthetic original: read <b>Sample linked retry original</b>, close it, choose <b>Add sample original items</b>, then deliberately read it again. <b>Read first newly supplied item</b> opens the exact new native item; <b>Return to original passage</b> returns to your prior place, including after a narrow/wide resize. “New” compares supplied identities with the previous fresh original read.</p><p>Skim a longer supplied task chain: choose <b>Prepare sample task review</b>, read <code>sample-child-thread</code>, open <b>Task overview</b>, page to supplied task 42, then <b>Read this task’s evidence</b>. Task-scoped Find finds its own tool result; choose <b>Whole original conversation</b> to compare the three exact occurrences.</p><p>Find which conversation contains the answer: choose <b>Prepare sample conversation search</b>, index explicitly, and search <code>Retry discovery Café 项目 😀</code>. Check <b>Group matches by conversation</b> to choose the distinct original before inspecting its exact matching item. Return keeps your selected task and preparation.</p></details><p>Sample conversations and preparation stay in this browser. The installed workbench uses your own Codex history and local database.</p></div><nav aria-label="Preview actions"><button id="preview-start" type="button">Find the sample answer</button><a href="https://github.com/blucca/codex-desk#install-the-preview">Install for your own work</a><a href="https://github.com/blucca/codex-desk/issues/new?template=browser-preview.yml">Share sample feedback</a><button id="preview-supply-original" type="button">Add sample original items</button><button id="preview-group-prepare" type="button">Prepare sample conversation search</button><button id="preview-tasks-prepare" type="button">Prepare sample task review</button><button id="preview-header-prepare" type="button">Prepare sample command output</button><button id="preview-header-toggle" type="button" hidden>Complete sample command</button><button id="preview-reset" type="button">Reset sample</button></nav><p id="preview-notice" role="status"></p></section>'''
+    banner = '''<section id="preview-banner" aria-label="Browser sample preview"><div><strong>Codex Desk · check an earlier retry policy · synthetic sample</strong><p>A checkout failure has returned in this synthetic case, and you are considering a third simulated attempt. You remember <b>retry budget</b>, not the conversation title. Find what the earlier two-case probe checked before changing the cap.</p><p>Choose <b>Find the sample answer</b>, then <b>Index existing Codex history</b> and <b>Search</b>. From the matching response, <b>Read original conversation</b> → <b>Read containing task</b> → <b>Read this task response</b>. Open <b>Read this task’s evidence</b> → <b>Read full original item</b> to compare the Python probe’s injected <b>503→200</b> and <b>400→200</b> cases.</p><p>Next check: identify today’s actual error status/code and its class mapping before changing the budget; keep the fresh-network/root-cause check. Continuing, saving a draft and reloading to return are optional.</p><details><summary>Optional original-review rehearsals</summary><p>Have a source ID? In <b>Browse existing Codex sessions</b>, read <code>sample-child-thread</code> by ID. Open its task context and find <code>reported retry result</code> in supplied instructions.</p><p>Revisit: choose <b>Archived native conversations</b>, search <b>linked retry original</b>, read its later passage, close it, then explicitly reopen by title or known ID. Reload keeps the reading place, not an open original.</p><p>Follow this synthetic original: read <b>Sample linked retry original</b>, close it, choose <b>Add sample original items</b>, then deliberately read it again. <b>Read first newly supplied item</b> opens the exact new native item; <b>Return to original passage</b> returns to your prior place, including after a narrow/wide resize. “New” compares supplied identities with the previous fresh original read.</p><p>Skim a longer supplied task chain: choose <b>Prepare sample task review</b>, read <code>sample-child-thread</code>, open <b>Task overview</b>, page to supplied task 42, then <b>Read this task’s evidence</b>. Task-scoped Find finds its own tool result; choose <b>Whole original conversation</b> to compare the three exact occurrences.</p><p>Find which conversation contains the answer: choose <b>Prepare sample conversation search</b>, index explicitly, and search <code>Retry discovery Café 项目 😀</code>. Check <b>Group matches by conversation</b> to choose the distinct original before inspecting its exact matching item. Return keeps your selected task and preparation.</p></details><p>Sample conversations and preparation stay in this browser. The installed workbench uses your own Codex history and local database.</p></div><nav aria-label="Preview actions"><button id="preview-start" type="button">Find the sample answer</button><a href="https://github.com/blucca/codex-desk#install-the-preview">Install for your own work</a><a href="https://github.com/blucca/codex-desk/issues/new?template=browser-preview.yml">Share sample feedback</a><button id="preview-supply-original" type="button">Add sample original items</button><button id="preview-group-prepare" type="button">Prepare sample conversation search</button><button id="preview-tasks-prepare" type="button">Prepare sample task review</button><button id="preview-header-prepare" type="button">Prepare sample command output</button><button id="preview-header-toggle" type="button" hidden>Complete sample command</button><button id="preview-reset" type="button">Reset sample</button></nav><p id="preview-notice" role="status"></p></section>'''
     html = html.replace('<body>', '<body>'+banner)
     html = html.replace('id="history-reader-refresh"', 'id="preview-header-reader-toggle" hidden>Complete sample command</button><button type="button" id="history-reader-refresh"')
     if embedded:

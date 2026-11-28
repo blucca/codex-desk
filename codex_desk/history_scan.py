@@ -76,6 +76,8 @@ class NativeHistoryScanner:
             result.update(native_home=self.native_home,
                           older_available=continuation is not None and not continuation['exhausted'],
                           resumable=self._unfinished(job), retryable_failures=len(state['failed_rows']))
+            if result['status'] == 'running' and self.cancelled.is_set():
+                result['cancellation_pending'] = True
             if state['failed_rows']:
                 first = state['failed_rows'][0]
                 result['read_failure'] = {'thread_id': first['id'],

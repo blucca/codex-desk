@@ -2,9 +2,9 @@
 
 记得答案中的一句话，却忘了会话标题？用已有的 Codex CLI 和登录，索引本机历史、查找文字并阅读原会话；准备好后再续接同一个任务。界面目前使用英文，下面保留实际按钮名称。
 
-[免安装交互示例](https://blucca.github.io/codex-desk/demo/)：在合成结账会话中查找 `retry budget`、阅读准确的任务回答，再检查该任务自己的 `printf sample-checkout` 命令和已报告结果。继续会话、保存 Plan 草稿和刷新回来是可选步骤。示例准备保存在当前浏览器；使用自己的 Codex 历史时按下方安装。
+[免安装交互示例](https://blucca.github.io/codex-desk/demo/)：在合成的结账重试场景中，故障再次出现，正在考虑把两次模拟尝试上限改为三次。只记得 `retry budget`，却忘了会话标题？找回准确的任务回答，检查 Python 探针的两个注入响应案例：503→200 进行了两次模拟尝试，400→200 在第一次模拟尝试后停止。调整上限前，先核对今天实际错误的状态／代码及分类映射，保留新的网络／根因检查。示例准备保存在当前浏览器；使用自己的 Codex 历史时按下方安装。
 
-[20 秒首次任务示例：查找决策 → 阅读准确回答 → 检查该任务自己的命令结果](first-task.gif)（合成的结账项目历史）
+[合成的首次任务示例：查找短语 → 阅读准确回答 → 对照两案例输出 → 核对错误分类，保留新的网络／根因检查](first-task.gif)
 
 ## 1. 安装并启动
 
@@ -60,17 +60,44 @@ uvx --refresh --prerelease allow codex-desk@latest
 
 ### 首次任务：读出决策，再检查该任务自己的结果
 
-选择一个原本要重新调查的问题。读到匹配回答或工具条目后，用 **Read containing task**
-核对原指令，再用 **Read this task’s evidence** 查看这个任务实际提供的证据。
-如果提供了相关命令或工具结果，用 **Read full original item** 阅读，并和
-**Read this task response** 中的回答对照；**Copy full item text** 和
-**Copy source reference** 保留准确文字和来源。决定今天改变或省去哪项检查；读到所需的
-决策或结果即可完成这次任务，不必续接会话。
+合成场景中的结账故障再次出现。今天准备把模拟尝试上限从两次提高到三次，
+但只记得 **retry budget**，不记得标题；先找回旧调查实际检查了什么。
+
+1. 按第 2 节明确索引并搜索 `retry budget`，从匹配回答点击 **Read original conversation**。
+2. 点击 **Read containing task** 核对原指令：比较注入的 **503→200** 和 **400→200** 响应，模拟尝试上限为两次。用 **Read this task response** 阅读回答；两次总模拟尝试包含首次模拟尝试，以及最多一次重试。
+3. 点击 **Read this task’s evidence → Read full original item**，阅读可运行的 Python 命令及其已捕获输出（退出码 0）：
+
+   ```text
+   SYNTHETIC checkout retry-policy stub — café🙂.
+   budget_total_attempts=2 (initial call plus at most one retry)
+   case=503_then_200 first_error_class=transient attempts=2 observed=503,200 final_status=200
+   case=400_then_200 first_error_class=permanent attempts=1 observed=400 final_status=400
+   covered=injected HTTP 503/400/200 mapping only
+   ```
+
+4. **确定今天的下一项检查：** 调整预算前，先核对实际错误的状态／代码，以及它被映射为暂时性（transient）还是永久性（permanent）错误。**保留新的网络／根因检查。** 旧探针将 503 映射为暂时性错误并重试一次，将 400 映射为永久性错误并停止；今天的故障仍需检查自己的错误分类及原因。
+
+可以带回当前任务的笔记：
+
+> 旧桩程序的上限是两次总模拟尝试：503→200 重试一次；400 在首次模拟尝试后停止。先确认今天的错误分类，保留新的网络／根因检查。
+
+选中相关回答或输出片段，用 **Copy excerpt with source** 复制引句及准确来源，
+粘贴到 IDE 或笔记。示例来源为 `sample-checkout-thread`／`sample-checkout-turn`，
+回答是 `sample-checkout-answer`，命令是 `sample-checkout-evidence`。
+[准确命令与重跑步骤](../examples/browser-preview.md#rerun-the-two-case-policy-probe)。
+确定下一项检查即可完成这次历史阅读；继续会话、保存草稿和以后返回均为可选步骤。
 
 如果原生原文只提供用户和助手消息，用 **Read this task response** 阅读自己的回答。
 回答中已有所需决策时，可以据此准备下一步；如果决定取决于未提供的命令或工具结果，
 先保留今天的那项检查，取得结果后再决定是否省去。
 [英文首次任务与仅消息原文流程](find-past-answer.md#first-task-read-the-decision-and-its-own-evidence)。
+
+### 已知原生会话时，直接用原生 F3
+
+运行 `codex resume <SESSION_ID>`，按 **F3** 并查找 `retry budget`，可以在该原生会话中
+读到同一回答和详细命令输出，作出相同的下一步决定。Desk 示例从忘记标题、只记得短语
+开始：明确索引多个历史，选择匹配来源，再阅读准确的所属任务。
+[原生 Find 操作与快捷键](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk)。
 
 ### 已知标题，或会话不在近期索引里
 

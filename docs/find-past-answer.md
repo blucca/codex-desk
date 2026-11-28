@@ -2,20 +2,39 @@
 
 Before repeating a Codex investigation, find the original task’s decision and inspect what its supplied command or tool actually reported. Start with a remembered phrase, title or native conversation ID.
 
-[Try the interactive browser sample](https://blucca.github.io/codex-desk/demo/) — search `retry budget`, read the checkout task’s response, then inspect its `printf sample-checkout` command and reported result. Continuing, saving a next task and reloading to return are optional. No install is needed for this sample.
+[Try the interactive browser sample](https://blucca.github.io/codex-desk/demo/) — use a synthetic two-case checkout retry-policy probe to choose the next investigation step. Search `retry budget`, read the exact task’s response and compare its Python command with the captured output. No install is needed; sample preparation stays in this browser.
 
 ## First task: read the decision and its own evidence
 
-Choose one earlier issue or decision and the check you need to make now. For example: “What retry budget did we decide on, and what did the original command report?”
+In the synthetic scenario, a checkout failure has returned. You are considering raising the budget from two simulated attempts to three, but remember only **retry budget**, not the conversation title. Before changing the cap, find what the earlier investigation checked.
 
-1. Search a remembered phrase using the steps below. If you know the native ID or title instead, use [the direct original lookup](find-original-by-id-or-instruction.md).
-2. In **Read original conversation**, inspect the matching response or tool item. Choose **Read containing task**, read its supplied instruction, then **Read this task’s evidence**.
-3. When the native original supplies a relevant command or tool result, open it with **Read full original item**. Compare that result with the task’s response; use **Read this task response** in the task context to read it directly.
-4. Decide which present-day investigation or check to change or avoid. Select the relevant excerpt and choose **Copy excerpt with source** to paste that excerpt and its exact source into your IDE or notes.
+1. Choose **Find a decision in past work → Index existing Codex history**, search `retry budget`, then choose the matching response’s **Read original conversation**. For your own history, search a phrase from the investigation you need; a known ID or title can use [direct original lookup](find-original-by-id-or-instruction.md).
+2. Choose **Read containing task** to read the original question: compare injected **503→200** and **400→200** responses with a cap of two. **Read this task response** explains that the budget counts the initial simulated attempt plus at most one retry.
+3. Choose **Read this task’s evidence → Read full original item**. Read the runnable Python command and its captured output (exit 0):
 
-That original read can finish the task when it establishes the decision or result you need. To continue work, make the separate choice below. [Task help](https://github.com/blucca/codex-desk/issues/new?template=task-help.yml) asks for this one investigation, the step reached, and its evidence or first blocker.
+   ```text
+   SYNTHETIC checkout retry-policy stub — café🙂.
+   budget_total_attempts=2 (initial call plus at most one retry)
+   case=503_then_200 first_error_class=transient attempts=2 observed=503,200 final_status=200
+   case=400_then_200 first_error_class=permanent attempts=1 observed=400 final_status=400
+   covered=injected HTTP 503/400/200 mapping only
+   ```
 
-[Watch the 20-second first-task walkthrough](first-task.gif) — synthetic checkout history: remembered phrase → exact answer → its own command result → the present-day check to change or skip.
+4. **Choose today’s next check:** identify the actual error’s status/code and its transient/permanent mapping before changing the budget. **Keep the fresh-network/root-cause check.** The earlier stub retried once after 503 and stopped after 400; today’s failure needs its own error classification and investigation.
+
+Carry this note back to the task:
+
+> The earlier stub capped total simulated attempts at two: 503→200 retried once; 400 stopped after one simulated attempt. First identify today’s error class; keep the fresh-network/root-cause check.
+
+Select the relevant response or output excerpt and choose **Copy excerpt with source** to keep its exact thread/turn/item identity in your IDE or notes. The sample source is `sample-checkout-thread` / `sample-checkout-turn`, with response `sample-checkout-answer` and command `sample-checkout-evidence`. [Exact command and rerun steps](../examples/browser-preview.md#rerun-the-two-case-policy-probe).
+
+That next-step note finishes this history-read task. Continuing the conversation, saving a draft and returning later are optional. [Task help](https://github.com/blucca/codex-desk/issues/new?template=task-help.yml) asks for your investigation, the step reached, and its evidence or first blocker.
+
+[Watch the synthetic first-task walkthrough](first-task.gif) — remembered phrase → exact answer → two-case output → identify the error class and keep the fresh-network/root-cause check.
+
+### If you already know the native thread
+
+`codex resume <SESSION_ID>` → **F3** → `retry budget` finds the same response and detailed command output within that native conversation, supporting the same next-step decision. Desk’s sample begins with an unknown conversation title: explicitly index histories, select the matching source, then read its exact containing task. [Native Find steps and bindings](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
 
 ## If the original supplies messages but no command result
 
