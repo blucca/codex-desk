@@ -6,6 +6,8 @@ import tempfile
 import unittest
 
 from codex_desk.history_scan import NativeHistoryScanner
+from codex_desk.handoff import visible_text
+from codex_desk.recall import normalize
 from codex_desk.native_recall import NativeRecallIndex
 from codex_desk.runtime import Store, NativeRequestRejected
 
@@ -84,6 +86,24 @@ class OlderScanTests(unittest.TestCase):
         self.scanner = NativeHistoryScanner(self.source, self.index)
 
     def test_recent_200_then_explicit_older_finds_230th_exact_original_without_native_task_calls(self):
+        # One legacy cached two-block tool result must stay searchable until
+        # this explicit pass replaces its old labeled projection.
+        pair = 'status=503 class=transient attempts=2\nstatus=400 class=permanent attempts=1'
+        tool = {'id': 'paired-tool-73', 'type': 'mcpToolCall', 'server': 'fixture',
+                'tool': 'compare_cases', 'status': 'completed', 'arguments': {},
+                'result': {'content': [{'type': 'text', 'text': line} for line in pair.split('\n')]}}
+        original = self.source.threads['native-073']
+        original['turns'][0]['items'].append(tool)
+        self.index.replace_snapshot(original)
+        legacy = visible_text(tool)
+        with self.store.db:
+            self.store.db.execute('''UPDATE native_recall_items SET visible_text=?,normalized_text=?
+                WHERE thread_id='native-073' AND item_id='paired-tool-73'
+                ''', (legacy, normalize(legacy)))
+            self.store.db.execute("UPDATE native_recall_threads SET tool_projection=0 WHERE thread_id='native-073'")
+        self.assertEqual(self.index.search(pair)['total'], 0)
+        self.assertEqual(self.index.search(pair.split('\n')[0])['total'], 1)
+        self.assertTrue(self.index.needs_snapshot(self.source.rows[72]))
         failed_id = 'native-001'
         error = 'Original history temporarily unavailable for ' + failed_id
         self.source.read_errors[failed_id] = NativeRequestRejected(error)
@@ -92,12 +112,18 @@ class OlderScanTests(unittest.TestCase):
                          ('completed', 200, 199, 1, True))
         self.assertEqual(recent['read_failure'], {'thread_id': failed_id, 'error': error})
         self.assertEqual(recent['retryable_failures'], 1)
+        paired = self.index.search(pair)['results']
+        self.assertEqual(len(paired), 1)
+        self.assertEqual((paired[0]['thread_id'], paired[0]['turn_id'], paired[0]['item_id'], paired[0]['match_text']),
+                         ('native-073', 'turn-73', 'paired-tool-73', pair))
+        self.assertFalse(self.index.needs_snapshot(self.source.rows[72]))
         healthy = self.index.search('Original evidence 73')['results']
         self.assertEqual(self.index.search('OLDER-230')['total'], 0)
         before = len(self.source.calls)
         self.reopen()
         self.assertEqual(len(self.source.calls), before)
         self.assertEqual(self.scanner.status(), recent)
+        self.assertEqual(self.index.search(pair)['results'], paired)
         self.assertEqual(len(self.source.calls), before)
         older = self.run_pass(op='older')
         self.assertEqual((older['status'], older['seen'], older['indexed'], older['older_available']),

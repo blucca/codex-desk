@@ -16,7 +16,7 @@ ACCESS = 'local-workbench-fixture'
 SOURCE, TURN, ITEM = 'source-A', 'source-turn', 'source-command'
 INSTRUCTION_ITEM, RESPONSE_ITEM = 'source-instruction', 'source-response'
 INSTRUCTION = 'Inspect the checkout retry limit before repeating the failing check.'
-RESPONSE = 'Keep the configured two-attempt limit; inspect the original command result before changing the check.'
+RESPONSE = 'Keep the configured two-attempt limit; inspect the original supplied tool result before changing the check.'
 QUOTE = 'Retry budget: 2 attempts. Café🙂 remains exact.'
 DRAFT = 'Keep B as an unsent Plan while checking the original.'
 NEWER = 'Newer unsent Plan — keep this after the completed request.'
@@ -41,8 +41,11 @@ class WorkbenchFixture(NativeHTTPFixture):
             'turns': [{'id': TURN, 'status': 'completed', 'items': [
                 {'id': INSTRUCTION_ITEM, 'type': 'userMessage',
                  'content': [{'type': 'text', 'text': INSTRUCTION}]},
-                {'id': ITEM, 'type': 'commandExecution', 'command': 'inspect retry',
-                 'status': 'completed', 'exitCode': 1, 'aggregatedOutput': OUTPUT},
+                {'id': ITEM, 'type': 'mcpToolCall', 'server': 'fixture', 'tool': 'inspect_retry',
+                 'status': 'completed', 'arguments': {'task': 'checkout'},
+                 'result': {'content': [
+                     {'type': 'text', 'text': OUTPUT.rsplit('\nOriginal end', 1)[0]},
+                     {'type': 'text', 'text': 'Original end'}]}},
                 {'id': RESPONSE_ITEM, 'type': 'agentMessage',
                  'phase': 'final_answer', 'text': RESPONSE}]}]}
         self.http, self.history_calls = [], []

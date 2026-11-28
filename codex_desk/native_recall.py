@@ -3,7 +3,7 @@ import time
 
 from .recall import (MAX_ITEM_CHARS, VISIBLE_TYPES, PAGE_ORDER, _desk_query,
                      _item_text, _search_result, _timestamp, _validate_page,
-                     _query_cwds, _read_snapshot, canonical_cwd, normalize)
+                     _query_cwds, _read_snapshot, canonical_cwd, normalize, TOOL_PROJECTION)
 
 
 MAX_THREAD_CHARS = 2_000_000
@@ -102,13 +102,17 @@ class NativeRecallIndex:
                 readable_items INTEGER NOT NULL DEFAULT 0, indexed_items INTEGER NOT NULL DEFAULT 0,
                 indexed_chars INTEGER NOT NULL DEFAULT 0, omitted_items INTEGER NOT NULL DEFAULT 0,
                 unsupported_items INTEGER NOT NULL DEFAULT 0, invalid_items INTEGER NOT NULL DEFAULT 0,
-                shortened_items INTEGER NOT NULL DEFAULT 0, item_limit_hits INTEGER NOT NULL DEFAULT 0)''')
+                shortened_items INTEGER NOT NULL DEFAULT 0, item_limit_hits INTEGER NOT NULL DEFAULT 0,
+                tool_projection INTEGER NOT NULL DEFAULT 0)''')
             self.store.db.execute('''CREATE TABLE IF NOT EXISTS native_recall_items(
                 thread_id TEXT NOT NULL, turn_id TEXT NOT NULL, item_id TEXT NOT NULL,
                 item_type TEXT NOT NULL, visible_text TEXT NOT NULL, normalized_text TEXT NOT NULL,
                 updated REAL NOT NULL, position INTEGER NOT NULL,
                 complete INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(thread_id,turn_id,item_id))''')
+            thread_columns = {row[1] for row in self.store.db.execute('PRAGMA table_info(native_recall_threads)')}
+            if 'tool_projection' not in thread_columns:
+                self.store.db.execute('ALTER TABLE native_recall_threads ADD COLUMN tool_projection INTEGER NOT NULL DEFAULT 0')
             columns = {row[1] for row in self.store.db.execute('PRAGMA table_info(native_recall_items)')}
             if 'complete' not in columns:
                 self.store.db.execute('ALTER TABLE native_recall_items ADD COLUMN complete INTEGER NOT NULL DEFAULT 0')
@@ -138,7 +142,12 @@ class NativeRecallIndex:
                 snapshot_updated,indexed_at,char_limit,item_limit FROM native_recall_threads
                 WHERE thread_id=?''', (metadata['id'],)).fetchone()
             current = _metadata(metadata, previous)
-            return (row is None or row[4] is None or current != row[:4]
+            legacy_tool = self.store.db.execute('''SELECT 1 FROM native_recall_threads t
+                WHERE t.thread_id=? AND t.tool_projection<? AND EXISTS (
+                    SELECT 1 FROM native_recall_items i WHERE i.thread_id=t.thread_id
+                    AND i.item_type IN ('mcpToolCall','dynamicToolCall'))''',
+                (metadata['id'], TOOL_PROJECTION)).fetchone()
+            return (row is None or row[4] is None or current != row[:4] or legacy_tool is not None
                     or row[5:] != (self.max_thread_chars, self.max_thread_items))
 
     def replace_snapshot(self, thread):
@@ -166,9 +175,9 @@ class NativeRecallIndex:
                                     _native_timestamp(thread.get('updatedAt'), None))
                 self.store.db.execute('''UPDATE native_recall_threads SET
                     snapshot_cwd=?,snapshot_title=?,snapshot_provider=?,snapshot_updated=?,
-                    indexed_at=?,char_limit=?,item_limit=?,''' + assignments + ' WHERE thread_id=?',
+                    indexed_at=?,char_limit=?,item_limit=?,tool_projection=?,''' + assignments + ' WHERE thread_id=?',
                     (*metadata[:3], snapshot_updated, time.time(),
-                     self.max_thread_chars, self.max_thread_items,
+                     self.max_thread_chars, self.max_thread_items, TOOL_PROJECTION,
                      *(counts[field] for field in _COUNT_FIELDS), thread_id))
             return self._thread_stats(thread_id)
 
@@ -237,12 +246,26 @@ class NativeRecallIndex:
             if tables != {'sessions', 'recall_items'}:
                 return 0
             cursor = self.store.db.execute('''INSERT INTO recall_items
-                (session_id,turn_id,item_id,item_type,visible_text,normalized_text,updated,complete)
-                SELECT s.id,i.turn_id,i.item_id,i.item_type,i.visible_text,i.normalized_text,i.updated,0
-                FROM native_recall_items i JOIN sessions s ON s.thread_id=i.thread_id
+                (session_id,turn_id,item_id,item_type,visible_text,normalized_text,updated,complete,tool_projection)
+                SELECT s.id,i.turn_id,i.item_id,i.item_type,i.visible_text,i.normalized_text,i.updated,0,
+                    CASE WHEN i.item_type IN ('mcpToolCall','dynamicToolCall') THEN t.tool_projection ELSE 0 END
+                FROM native_recall_items i JOIN native_recall_threads t ON t.thread_id=i.thread_id
+                JOIN sessions s ON s.thread_id=i.thread_id
                 WHERE i.thread_id=? AND s.id<>'native-catalog'
                 ON CONFLICT(session_id,turn_id,item_id) DO NOTHING''', (thread_id,))
-            return cursor.rowcount
+            inserted = cursor.rowcount
+            # Event-free old imported tools retain their cache until an explicit
+            # fresh complete original supplies that exact item again.
+            self.store.db.execute('''UPDATE recall_items AS r SET
+                visible_text=n.visible_text,normalized_text=n.normalized_text,tool_projection=?
+                FROM native_recall_items n JOIN native_recall_threads t ON t.thread_id=n.thread_id
+                JOIN sessions s ON s.thread_id=n.thread_id
+                WHERE n.thread_id=? AND s.id=r.session_id AND r.turn_id=n.turn_id AND r.item_id=n.item_id
+                AND r.item_type=n.item_type AND r.item_type IN ('mcpToolCall','dynamicToolCall')
+                AND r.tool_projection<? AND t.tool_projection>=? AND n.complete=1
+                AND max(n.updated,t.indexed_at)>=r.updated''',
+                (TOOL_PROJECTION, thread_id, TOOL_PROJECTION, TOOL_PROJECTION))
+            return inserted
 
     def _thread_stats(self, thread_id):
         row = self.store.db.execute('SELECT indexed_at,char_limit,item_limit,' + ','.join(_COUNT_FIELDS)

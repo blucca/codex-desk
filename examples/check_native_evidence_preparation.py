@@ -13,7 +13,7 @@ from codex_desk.followups import edit_followup
 from playwright.async_api import async_playwright
 from native_workbench_fixture import (
     WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER,
-    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, RESPONSE,
+    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, RESPONSE, OUTPUT,
 )
 
 
@@ -88,7 +88,8 @@ async def run():
                 await page.keyboard.press('Enter'); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
                 assert await page.locator('#history-reader-find-query').input_value() == QUOTE+'\nOriginal end'
-                # Read this result's own instruction, response and command before reusing it.
+                # The exact two-line clue crosses the supplied tool's two result blocks.
+                # Read its own instruction, response and full result before reusing it.
                 reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
                 await page.locator(f'.history-reader-item[data-item-id="{ITEM}"] .history-reader-task-open').click()
                 task = page.locator('.history-reader-task-context')
@@ -106,8 +107,10 @@ async def run():
                 assert await rows.evaluate_all('ns=>ns.map(n=>[n.dataset.turnId,n.dataset.itemId])') == [
                     [TURN, INSTRUCTION_ITEM], [TURN, ITEM], [TURN, RESPONSE_ITEM]]
                 await page.locator(f'.history-reader-task-evidence-row[data-item-id="{ITEM}"]').get_by_role('button', name='Read full original item', exact=True).click()
-                command = page.locator(f'.history-reader-target[data-item-id="{ITEM}"] .history-reader-text')
-                assert (await command.inner_text()).startswith('Command\ninspect retry\nStatus: completed\nExit: 1\nOriginal beginning')
+                supplied = page.locator(f'.history-reader-target[data-item-id="{ITEM}"] .history-reader-text')
+                text = await supplied.inner_text()
+                assert text.startswith('MCP · fixture / inspect_retry\nStatus: completed\nArguments\n')
+                assert text.endswith(OUTPUT)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
                 assert len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
                 await page.locator('#history-reader-find-query').fill(QUOTE)
@@ -181,7 +184,7 @@ async def run():
                 assert fixture.prepared()['queue'] == expected['queue'] and fixture.prepared()['other'] == original_preparation['other']
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recover a diagnosed failed index read, read the remembered original’s own instruction/response/command, retain preparation, cold source return, recover one completed Run without replay'}
+                result = {'result': 'PASS', 'journey': 'Recover a diagnosed failed index read, read the remembered original’s own instruction/response/two-block tool result, retain preparation, cold source return, recover one completed Run without replay'}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
                 await page.screenshot(path=str(evidence/'failed.png'))

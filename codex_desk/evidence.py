@@ -151,6 +151,78 @@ def tool_text(item):
     return '\n'.join(lines)
 
 
+def recall_tool_text(item):
+    """Search the original reader's supplied tool result, without block labels.
+
+    Handoff labels remain in tool_text. Shared review helpers keep the same
+    metadata/media exclusions; readable text blocks retain their literal joins.
+    """
+    def scalar(value):
+        if value is True:
+            return 'true'
+        if value is False:
+            return 'false'
+        if value is None:
+            return 'null'
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+
+    def content(block):
+        if isinstance(block, list):
+            return '[Unsupported content block: unknown]'
+        if not isinstance(block, dict):
+            return review_json(block)
+        kind = block.get('type')
+        if kind in ('text', 'inputText'):
+            text = _text(block.get('text'))
+        elif kind in ('image', 'audio', 'inputImage', 'inputAudio'):
+            label = 'Image' if 'image' in kind.lower() else 'Audio'
+            mime = ' · ' + str(block['mimeType']) if block.get('mimeType') else ''
+            uri = block.get('imageUrl') or block.get('audioUrl')
+            location = ' · ' + public_uri(uri) if uri else ''
+            text = '[' + label + mime + location + ' · binary omitted]'
+        elif kind in ('resource_link', 'resourceLink'):
+            return content_text(block)
+        elif kind == 'resource':
+            resource = block.get('resource') or {}
+            uri = public_uri(resource.get('uri')) if isinstance(resource.get('uri'), str) else ''
+            mime = ' · ' + str(resource['mimeType']) if resource.get('mimeType') else ''
+            value = resource.get('text')
+            text = 'Resource: ' + uri + mime + '\n' + (value if isinstance(value, str) else '[Binary resource omitted]')
+        else:
+            return '[Unsupported content block: ' + str(kind or 'unknown') + ']'
+        return text + _annotations(block)
+
+    mcp = item.get('type') == 'mcpToolCall'
+    title = ('MCP · ' + str(item.get('server') or '') + ' / ' + str(item.get('tool') or '')
+             if mcp else 'Tool · ' + (str(item['namespace']) + ' / ' if item.get('namespace') else '')
+             + str(item.get('tool') or ''))
+    status = 'Status: ' + str(item.get('status') or 'unknown')
+    if 'success' in item:
+        status += ' · success: ' + scalar(item['success'])
+    if item.get('durationMs') is not None:
+        status += ' · ' + scalar(item['durationMs']) + ' ms'
+    before = [title, status]
+    if 'arguments' in item:
+        before.append('Arguments\n' + review_json(item['arguments']))
+    results, after = [], []
+    result = item.get('result')
+    blocks = result.get('content') if mcp and isinstance(result, dict) else item.get('contentItems') if not mcp else None
+    if isinstance(blocks, list):
+        results.extend(content(block) for block in blocks)
+    if mcp and isinstance(result, dict):
+        if result.get('structuredContent') is not None:
+            results.append('Structured result\n' + review_json(result['structuredContent']))
+        if result.get('isError'):
+            results.append('Tool reported an error')
+    error = item.get('error')
+    if error:
+        after.append('Error: ' + str(error.get('message') or 'Tool failed'))
+    if isinstance(item.get('progress'), list) and item['progress']:
+        after.append('Progress\n' + '\n'.join(str(value) for value in item['progress']))
+    return '\n'.join(value for value in [*before, *results, *after] if value)
+
 def _reported(value, fallback='unknown'):
     return value if isinstance(value, str) and value else fallback
 

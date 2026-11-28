@@ -9,9 +9,12 @@ import time
 import unicodedata
 
 from .handoff import visible_text
+from .evidence import recall_tool_text
 from .turn_records import unresolved_request_query
 
 
+TOOL_PROJECTION = 1
+TOOL_TYPES = ('mcpToolCall', 'dynamicToolCall')
 MAX_ITEM_CHARS = 200_000
 SNIPPET_CHARS = 420
 VISIBLE_TYPES = frozenset(('userMessage', 'agentMessage', 'plan', 'commandExecution',
@@ -38,7 +41,7 @@ def _item_text(item):
     if not isinstance(item, dict) or item.get('type') not in VISIBLE_TYPES:
         return ''
     try:
-        return visible_text(item)[:MAX_ITEM_CHARS]
+        return (recall_tool_text(item) if item.get('type') in TOOL_TYPES else visible_text(item))[:MAX_ITEM_CHARS]
     except (TypeError, ValueError, AttributeError):
         # An unsupported native item shape must not break the activity reader.
         return ''
@@ -59,15 +62,16 @@ def _put(store, session, turn_id, item, updated, complete=False):
     if not text:
         return
     store.db.execute('''INSERT INTO recall_items
-        (session_id,turn_id,item_id,item_type,visible_text,normalized_text,updated,complete)
-        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(session_id,turn_id,item_id) DO UPDATE SET
+        (session_id,turn_id,item_id,item_type,visible_text,normalized_text,updated,complete,tool_projection)
+        VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id,turn_id,item_id) DO UPDATE SET
         item_type=excluded.item_type,visible_text=excluded.visible_text,
         normalized_text=excluded.normalized_text,
         updated=CASE WHEN visible_text=excluded.visible_text THEN updated
                      ELSE max(updated,excluded.updated) END,
-        complete=max(complete,excluded.complete)
+        complete=max(complete,excluded.complete),tool_projection=excluded.tool_projection
         WHERE recall_items.complete=0 OR excluded.complete=1''',
-        (session, turn_id, item['id'], item['type'], text, normalize(text), updated, int(complete)))
+        (session, turn_id, item['id'], item['type'], text, normalize(text), updated, int(complete),
+         TOOL_PROJECTION if item['type'] in TOOL_TYPES else 0))
 
 
 def _ended(store, session, turn_id):
@@ -140,12 +144,17 @@ def initialize(store):
         session_id TEXT NOT NULL, turn_id TEXT NOT NULL, item_id TEXT NOT NULL,
         item_type TEXT NOT NULL, visible_text TEXT NOT NULL, normalized_text TEXT NOT NULL,
         updated REAL NOT NULL, complete INTEGER NOT NULL DEFAULT 0,
+        tool_projection INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(session_id,turn_id,item_id));
         CREATE TABLE IF NOT EXISTS recall_checkpoints(
         session_id TEXT PRIMARY KEY NOT NULL,last_seq INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS recall_turns(
         session_id TEXT NOT NULL,turn_id TEXT NOT NULL,PRIMARY KEY(session_id,turn_id));
         CREATE INDEX IF NOT EXISTS recall_recent ON recall_items(updated DESC,session_id);''')
+    columns = {row[1] for row in store.db.execute('PRAGMA table_info(recall_items)')}
+    if 'tool_projection' not in columns:
+        store.db.execute('ALTER TABLE recall_items ADD COLUMN tool_projection INTEGER NOT NULL DEFAULT 0')
+    _reproject_tools(store)
     cursor = store.db.execute('''SELECT e.seq,e.session_id,e.payload,s.updated FROM events e
         JOIN sessions s ON s.id=e.session_id LEFT JOIN recall_checkpoints c ON c.session_id=e.session_id
         WHERE e.seq>coalesce(c.last_seq,0) ORDER BY e.seq''')
@@ -157,6 +166,56 @@ def initialize(store):
                 event = {}
             record_event(store, session, event, seq, updated or 0)
 
+
+def _reproject_tools(store):
+    """Only legacy tool text with an exact retained original event is rebuilt."""
+    pending = {(session, turn, item): (kind, text, thread)
+               for session, turn, item, kind, text, thread in store.db.execute('''
+        SELECT r.session_id,r.turn_id,r.item_id,r.item_type,r.visible_text,s.thread_id
+        FROM recall_items r JOIN sessions s ON s.id=r.session_id
+        WHERE r.item_type IN ('mcpToolCall','dynamicToolCall') AND r.tool_projection<?''', (TOOL_PROJECTION,))}
+    if not pending:
+        return
+    rows = store.db.execute('''SELECT session_id,payload FROM events
+        WHERE session_id IN (SELECT DISTINCT session_id FROM recall_items
+            WHERE item_type IN ('mcpToolCall','dynamicToolCall') AND tool_projection<?)
+        AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.method') END
+            IN ('item/started','item/completed','turn/started','turn/completed')
+        ORDER BY seq DESC''', (TOOL_PROJECTION,))
+    for session, payload in rows:
+        event = json.loads(payload)
+        params = event.get('params')
+        if not isinstance(params, dict) or 'id' in event:
+            continue
+        scope = params.get('threadId')
+        if not scope and isinstance(params.get('thread'), dict):
+            scope = params['thread'].get('id')
+        if event['method'].startswith('item/'):
+            turn, items = params.get('turnId'), [params.get('item')]
+        else:
+            value = params.get('turn')
+            if not isinstance(value, dict):
+                continue
+            turn, items = value.get('id'), value.get('items')
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or not _identifier(item.get('id')) or not _identifier(turn):
+                continue
+            key = (session, turn, item['id'])
+            retained = pending.get(key)
+            if not retained or item.get('type') != retained[0] or (scope and scope != retained[2]):
+                continue
+            try:
+                matches = visible_text(item)[:MAX_ITEM_CHARS] == retained[1]
+            except (TypeError, ValueError, AttributeError):
+                continue
+            text = _item_text(item)
+            if not matches or not text:
+                continue
+            store.db.execute('''UPDATE recall_items SET visible_text=?,normalized_text=?,tool_projection=?
+                WHERE session_id=? AND turn_id=? AND item_id=?''', (text, normalize(text), TOOL_PROJECTION, *key))
+            del pending[key]
 
 def save_snapshot(store, session, thread):
     row = store.db.execute('SELECT thread_id FROM sessions WHERE id=?', (session,)).fetchone()
