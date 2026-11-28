@@ -18,6 +18,22 @@ uvx --prerelease allow codex-desk --codex /Applications/ChatGPT.app/Contents/Res
 
 Keep Terminal running and open the printed local URL. For an app installed somewhere else, adjust the app path and quote it if it contains spaces. Older Codex Desktop bundles use `/Applications/Codex.app/Contents/Resources/codex`; the [official troubleshooting guide](https://developers.openai.com/codex/app/troubleshooting/) documents that earlier path. Check the executable that exists in your installed bundle before choosing it.
 
+## Read a known thread without Desk
+
+Use the same bundled executable that passed the version check above:
+
+```sh
+/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex resume "<SESSION_ID>"
+```
+
+Press native transcript **Find** (**F3** by default) and enter the remembered phrase. Read the task's response and supplied command/tool result, then choose today's next check. With an app installed elsewhere, reuse its actual checked path. If Desk used `--codex-home`, set `CODEX_HOME` to that same directory for this command:
+
+```sh
+CODEX_HOME="/path/to/the/same/codex-home" /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex resume "<SESSION_ID>"
+```
+
+Without a home override, keep the terminal's existing `CODEX_HOME` or normal `~/.codex`. [Native Find bindings and same-home steps](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
+
 ## Find and read the original
 
 1. Choose **Find a decision in past work**.

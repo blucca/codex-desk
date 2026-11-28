@@ -35,6 +35,7 @@ That next-step note finishes this history-read task. Continuing the conversation
 ### If you already know the native thread
 
 `codex resume <SESSION_ID>` → **F3** → `retry budget` finds the same response and detailed command output within that native conversation, supporting the same next-step decision. Desk’s sample begins with an unknown conversation title: explicitly index histories, select the matching source, then read its exact containing task. [Native Find steps and bindings](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
+Use the same checked executable and native home as the original read; the linked steps cover bundled Desktop readers and a home passed to Desk through `--codex-home`.
 
 ## If the original supplies messages but no command result
 

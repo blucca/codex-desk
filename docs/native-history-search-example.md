@@ -89,11 +89,11 @@ Carry this next-check note back to the task:
 
 > The earlier stub capped total simulated attempts at two: 503→200 retried once; 400 stopped after one simulated attempt. First identify today's actual error status/code and its class mapping; keep the fresh-network/root-cause check.
 
-For your own known native thread, `codex resume <SESSION_ID>` → **F3** reaches the response and detailed command output without a Desk install. Read that original's answer and supplied result before choosing today's check. [Native Find steps](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
+For your own known native thread, `codex resume <SESSION_ID>` → **F3** reaches the response and detailed command output without a Desk install. Read that original's answer and supplied result before choosing today's check. [Native Find steps](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk). Reuse the same checked executable and native home as the original read; that guide includes bundled paths and Desk home overrides.
 
 ## Use a native snapshot
 
-Save the **`result` object** from a `thread/read` JSON-RPC response as `snapshot.json`. Request the saved turns/items with `includeTurns: true` from an initialized Codex app-server client:
+Save the **`result` object** from a `thread/read` JSON-RPC response as `snapshot.json`. Use an app-server client launched with the same checked Codex executable and native home as that original; [same-binding steps](choose-history-workflow.md#keep-the-same-executable-and-native-home) cover Desktop paths and an explicit `CODEX_HOME`. Request the saved turns/items with `includeTurns: true` from the initialized client:
 
 ```json
 {"id":2,"method":"thread/read","params":{"threadId":"<saved-thread-id>","includeTurns":true}}

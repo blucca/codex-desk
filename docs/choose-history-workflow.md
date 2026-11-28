@@ -49,6 +49,40 @@ Run `codex resume <SESSION_ID>`, then press **F3** to open transcript **Find**. 
 
 These are Codex CLI **0.171.0** default bindings. If you changed them, use `/keymap` to find `global.find_transcript`. In the full-screen transcript pager (**Ctrl+T**), **F3** or **/** opens Find. This searches the selected conversation, not every project's history.
 
+### Keep the same executable and native home
+
+The ordinary `codex resume <SESSION_ID>` command uses the `codex` on this terminal's PATH and inherits its `CODEX_HOME` (otherwise the launch account's `.codex`). When Desk used `--codex`, use that same checked executable for native resume or your app-server client. Desktop-only reading can reuse the [macOS bundled path](find-desktop-answer.macos.md#read-a-known-thread-without-desk) or the [checked Windows package reader](find-desktop-answer.windows.md#read-a-known-thread-without-desk).
+
+When Desk used `--codex-home`, set native `CODEX_HOME` to that same directory. Desk sets it on its app-server child; the launch terminal keeps its prior environment. `--state-dir` and `--port` belong to Desk, not native resume.
+
+**Linux/macOS/WSL, with an explicit home override:**
+
+```sh
+CODEX_HOME="/path/to/the/same/codex-home" "/path/to/codex" resume "<SESSION_ID>"
+```
+
+Use your checked executable path and the directory originally passed to Desk's `--codex-home`. Without that override, omit the `CODEX_HOME=...` prefix. A standalone CLI already selected on PATH keeps the ordinary `codex resume <SESSION_ID>` command.
+
+**Windows PowerShell, with a checked absolute executable:**
+
+```powershell
+& 'C:\path\to\codex.exe' resume '<SESSION_ID>'
+```
+
+For an explicit home override, keep it for the native command and then restore this terminal's earlier value:
+
+```powershell
+$previousCodexHome = $env:CODEX_HOME
+try {
+    $env:CODEX_HOME = 'C:\path\to\the\same\codex-home'
+    & 'C:\path\to\codex.exe' resume '<SESSION_ID>'
+} finally {
+    $env:CODEX_HOME = $previousCodexHome
+}
+```
+
+For a bundled reader already stored in `$codex`, use `& $codex resume '<SESSION_ID>'` in place of the absolute-path line. Then use **F3** to read the same original's response and detailed command output before choosing today's check.
+
 ## When to try Desk
 
 An issue comes back. You remember its identifier or a phrase, but not the conversation title. Before repeating the investigation, find what was already decided and what the command or tool actually reported.

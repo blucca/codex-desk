@@ -7,7 +7,7 @@
 ### Choose the shortest entrance
 
 For a known conversation in your terminal, use `codex resume <SESSION_ID>` and
-native transcript **Find** (default **F3**). Use Desk when you want to read that
+native transcript **Find** (default **F3**). Keep the [same checked executable and native home](choose-history-workflow.md#keep-the-same-executable-and-native-home), including a bundled Desktop reader or Desk `--codex-home` override. Use Desk when you want to read that
 original while keeping another task's draft open, or save a reviewed quote there.
 [Native workflow reference](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
 
@@ -150,7 +150,7 @@ IDs, original text and local SQLite preparation.
 ### 按手上已有的线索选择入口
 
 只需在终端找回已知会话中的文字时，用 `codex resume <SESSION_ID>`，再用原生
-transcript **Find**（默认 **F3**）。需要同时保留另一个任务的草稿，或把原文引句
+transcript **Find**（默认 **F3**）。沿用[同一个已检查的可执行文件和原生目录](choose-history-workflow.md#keep-the-same-executable-and-native-home)，包括 Desktop 内置程序和 Desk 的 `--codex-home`。需要同时保留另一个任务的草稿，或把原文引句
 保存到该任务时，再使用 Desk。[原生查找步骤](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk)。
 
 | 手上的线索 | Desk 入口 |

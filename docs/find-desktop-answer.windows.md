@@ -22,6 +22,28 @@ $codex = Join-Path $package.InstallLocation 'app\resources\codex.exe'
 
 Use this route when the version check succeeds in that same ordinary terminal. If the package is absent or Windows denies access to its executable, use the [standalone Codex CLI entry](../README.md#install-the-preview). Keep the app installation and WindowsApps permissions as they are.
 
+## Read a known thread without Desk
+
+In the same PowerShell terminal, reuse `$codex` from the successful package lookup and version check:
+
+```powershell
+& $codex resume '<SESSION_ID>'
+```
+
+Press native transcript **Find** (**F3** by default) and enter the remembered phrase. Read the task's response and supplied command/tool result, then choose today's next check. If Desk used `--codex-home`, select that same native home for the command and restore the terminal's earlier value afterwards:
+
+```powershell
+$previousCodexHome = $env:CODEX_HOME
+try {
+    $env:CODEX_HOME = 'C:\path\to\the\same\codex-home'
+    & $codex resume '<SESSION_ID>'
+} finally {
+    $env:CODEX_HOME = $previousCodexHome
+}
+```
+
+Without a home override, the first command keeps the terminal's existing `CODEX_HOME` or normal `%USERPROFILE%\.codex`. [Native Find bindings and same-home steps](choose-history-workflow.md#find-evidence-in-a-known-conversation-without-desk).
+
 ## Launch and find the original
 
 With [uv](https://docs.astral.sh/uv/getting-started/installation/), pass the checked executable to Desk:
