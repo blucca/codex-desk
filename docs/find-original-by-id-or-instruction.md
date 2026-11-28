@@ -44,7 +44,9 @@ for saved Desk tasks.
 This browser remembers an original's supplied turn/item, displayed text window,
 opened items and first visible literal character for its native home and
 conversation. Close the reader, or reload Desk, then explicitly read the same
-original again to return to that character in freshly read text. The remembered
+original again to return to that character in freshly read text. Closing during a
+containing-task instruction, response or evidence detour remembers the ordinary
+original passage you left. The remembered
 literal character stays anchored through responsive reflow after a narrow/wide resize. Reload alone leaves the original closed. A saved quotation,
 specified item or task-response target opens its requested passage instead and
 keeps the ordinary reading checkpoint. The reader's Find query and selected text
@@ -180,7 +182,8 @@ passage** 保留那次出现、Find 和选区；**Return to Find matches** 返�
 
 此浏览器按原生 home／会话记住实际 turn／item、文本窗口、展开状态和首个可见
 文字的位置。关闭查看器或刷新 Desk 后，主动重新读取同一原会话，就在新读取的
-原文中回到那个实际字符；窄屏／宽屏切换后仍按字符定位。刷新页面本身不读取
+原文中回到那个实际字符；窄屏／宽屏切换后仍按字符定位。阅读所属任务的指令、
+回答或证据时直接关闭，也会记住跳转前的普通原文位置。刷新页面本身不读取
 原文。保存引句、指定内容项或 task response 入口优先打开自己的准确段落，保留
 普通阅读位置。Find 查询和文字选区属于本次阅读；记住的是阅读视图元数据。
 命令输出按原生 output 内的字符位置恢复：状态从 `inProgress`／无退出码变为

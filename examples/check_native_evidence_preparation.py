@@ -59,6 +59,36 @@ async def run():
                 await page.locator(f'.session-row[data-session="{fixture.identifier}"] .session').click()
                 await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 original_preparation = fixture.prepared()
+                # An ordinary original keeps its later passage when a task-response detour is closed directly.
+                await page.locator('#browse').click()
+                await page.locator('#history-id').fill(SOURCE)
+                await page.locator('#history-id-read').click(); await ready(page)
+                await page.locator('#history-reader-find-query').fill(QUOTE)
+                await page.locator('#history-reader-find-query').press('Enter')
+                await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
+                await frames(page)
+                original_item = page.locator(f'.history-reader-item[data-item-id="{ITEM}"]')
+                later_place = await original_item.evaluate('n=>({start:Number(n.dataset.windowStart),scroll:n.querySelector("pre").scrollTop})')
+                assert later_place['start'] > 0
+                reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
+                await original_item.locator('.history-reader-task-open').click()
+                await page.locator('.history-reader-task-context').get_by_role('button', name='Read this task response', exact=True).click()
+                assert await page.locator(f'.history-reader-target[data-item-id="{RESPONSE_ITEM}"]').count() == 1
+                await page.locator('#history-reader-close').click()
+                assert fixture.prepared() == original_preparation and not fixture.requests
+                assert len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
+                await page.reload(); await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
+                assert not await page.locator('#history-reader').evaluate('n=>n.open')
+                assert not [c for c in fixture.history_calls[reads:] if c['method'] == 'thread/read']
+                await page.locator('#browse').click()
+                await page.locator('#history-id').fill(SOURCE)
+                await page.locator('#history-id-read').click(); await ready(page); await frames(page)
+                returned_place = await page.locator(f'.history-reader-item[data-item-id="{ITEM}"]').evaluate('n=>({start:Number(n.dataset.windowStart),scroll:n.querySelector("pre").scrollTop})')
+                assert returned_place['start'] == later_place['start'] and abs(returned_place['scroll'] - later_place['scroll']) <= 2
+                assert fixture.prepared() == original_preparation and not fixture.requests
+                await page.locator('#history-reader-close').click(); await page.locator('#history-close').click()
+                ordinary_checkpoint = await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)')
+                assert ordinary_checkpoint is not None
                 await page.locator('#search-saved-content').click()
                 await page.locator('#recall-query').fill(FIND_CLUE)
                 await page.locator('#recall-query').press('Enter')
@@ -162,6 +192,7 @@ async def run():
                 assert await page.locator('#history-reader-saved-evidence-quote').text_content() == QUOTE
                 assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]
                 await page.locator('#history-reader-back').click()
+                assert await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)') == ordinary_checkpoint
                 assert fixture.prepared() == saved
                 # The same saved evidence remains reachable after an unrelated ordinary queue poll.
                 entry, other = saved['queue']['entries']
@@ -192,7 +223,8 @@ async def run():
                 assert fixture.prepared()['queue'] == expected['queue'] and fixture.prepared()['other'] == original_preparation['other']
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recover a diagnosed failed index read, read the remembered original’s own instruction/response/two-block tool result, retain preparation, cold source return, recover one completed Run without replay'}
+                result = {'result': 'PASS', 'journey': 'Keep an ordinary original’s later passage after a directly closed task-response detour and cold return; recover a diagnosed failed index read, inspect its own supplied response/tool result, retain preparation, cold exact-source return and one completed Run without replay',
+                          'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True}}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
                 await page.screenshot(path=str(evidence/'failed.png'))
