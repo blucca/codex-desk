@@ -23,7 +23,9 @@ Keep Terminal running and open the printed local URL. For an app installed somew
 1. Choose **Find a decision in past work**.
 2. Choose **Index existing Codex history**. The explicit scan reads up to 200 recently updated native conversations into Desk's local cache.
 3. Search a distinctive issue ID or a phrase from the answer. Search is literal and case-insensitive; conversation titles and saved content are separate searches.
-4. Choose **Read original conversation** on the matching result. Inspect the original message, command output or tool evidence, then use **Back to search** to keep your phrase and results.
+4. Choose **Read original conversation** on the matching result, then **Read containing task**. Read any supplied instruction and choose **Read this task’s evidence**.
+
+Read that task’s response and any supplied command or tool result, then decide which present-day check to change or skip. Select the decisive excerpt and use **Copy excerpt with source** to carry it into your notes or IDE. [Finish the first task](find-past-answer.md#first-task-read-the-decision-and-its-own-evidence) covers full-item reading and originals that supply only messages. **Back to search** keeps your phrase and results.
 
 The history comes from this Mac's Codex home: `--codex-home` if supplied, otherwise the `CODEX_HOME` environment variable if set, otherwise `~/.codex`. This is local **Codex** history; ChatGPT web chats and Desktop **Work** history use separate histories. The [official guide](https://developers.openai.com/codex/app/troubleshooting/) identifies native session transcripts under `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`.
 

@@ -35,7 +35,9 @@ Keep PowerShell running and open the printed local URL.
 1. Choose **Find a decision in past work**.
 2. Choose **Index existing Codex history** to read up to 200 recently updated native conversations into Desk's local cache.
 3. Search the remembered issue number or phrase. Search is literal and case-insensitive; title search is separate from saved-content search.
-4. Choose **Read original conversation** to inspect the original message or tool evidence. **Back to search** keeps your phrase and results.
+4. Choose **Read original conversation** on the matching result, then **Read containing task**. Read any supplied instruction and choose **Read this task’s evidence**.
+
+Read that task’s response and any supplied command or tool result, then decide which present-day check to change or skip. Select the decisive excerpt and use **Copy excerpt with source** to carry it into your notes or IDE. [Finish the first task](find-past-answer.md#first-task-read-the-decision-and-its-own-evidence) covers full-item reading and originals that supply only messages. **Back to search** keeps your phrase and results.
 
 The source is this account's local Codex home: `--codex-home` if supplied, otherwise `CODEX_HOME` if set, otherwise `%USERPROFILE%\.codex`. ChatGPT web conversations and Desktop Work use separate histories. The [official troubleshooting guide](https://developers.openai.com/codex/app/troubleshooting/) describes local Codex transcripts under `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`.
 

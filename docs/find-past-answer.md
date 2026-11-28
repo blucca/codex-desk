@@ -46,6 +46,12 @@ with Desk's retained cache; a new installation needs the explicit index step.
   switching to a separate set of histories; retain the original launch options
   to return to its cache and saved preparation.
 
+If a content-index pass reports failed reads, its error shows the first unread
+native conversation ID and the reported cause. Already indexed results remain
+available. Correct the cause, finish an unfinished pass with **Continue indexing**, then
+choose **Retry unread histories** to read the outstanding originals.
+Reopening Desk retains that failure without starting another scan.
+
 If recent history reports an error, read that error and choose **Retry** after
 correcting its native setup. Check the launch command's
 **`--codex`** and **`--codex-home`** options. Pass a different checked executable

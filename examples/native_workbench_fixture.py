@@ -46,6 +46,7 @@ class WorkbenchFixture(NativeHTTPFixture):
                 {'id': RESPONSE_ITEM, 'type': 'agentMessage',
                  'phase': 'final_answer', 'text': RESPONSE}]}]}
         self.http, self.history_calls = [], []
+        self.fail_history_once = False
         self.drop_reply = False
         self.hold_reply = False
         self.reply_entered, self.reply_release = threading.Event(), threading.Event()
@@ -61,6 +62,9 @@ class WorkbenchFixture(NativeHTTPFixture):
                 if method == 'thread/list':
                     return {'data': [{k: v for k, v in owner.original.items() if k != 'turns'}], 'nextCursor': None}
                 assert method == 'thread/read' and params == {'threadId': SOURCE, 'includeTurns': True}
+                if owner.fail_history_once:
+                    owner.fail_history_once = False
+                    raise RuntimeError('Original history temporarily unavailable')
                 return {'thread': copy.deepcopy(owner.original)}
 
         class Reader(Catalog):

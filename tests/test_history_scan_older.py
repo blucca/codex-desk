@@ -7,7 +7,7 @@ import unittest
 
 from codex_desk.history_scan import NativeHistoryScanner
 from codex_desk.native_recall import NativeRecallIndex
-from codex_desk.runtime import Store
+from codex_desk.runtime import Store, NativeRequestRejected
 
 ROOT = Path(os.environ.get('DESK_TEST_TEMP', str(Path.cwd() / 'temp')))
 ROOT.mkdir(parents=True, exist_ok=True)
@@ -20,6 +20,7 @@ class NativeSource:
         self.cursors = {}
         self.rows = []
         self.threads = {}
+        self.read_errors = {}
         for position in range(1, count + 1):
             identifier = f'{prefix}-{position:03}'
             text = 'OLDER-230 retry budget decision' if position == 230 else f'Original evidence {position}'
@@ -51,6 +52,8 @@ class NativeSource:
 
     def history(self, identifier):
         self.calls.append(('thread/read', {'threadId': identifier, 'includeTurns': True}))
+        if identifier in self.read_errors:
+            raise self.read_errors[identifier]
         return copy.deepcopy(self.threads[identifier])
 
 class OlderScanTests(unittest.TestCase):
@@ -81,22 +84,47 @@ class OlderScanTests(unittest.TestCase):
         self.scanner = NativeHistoryScanner(self.source, self.index)
 
     def test_recent_200_then_explicit_older_finds_230th_exact_original_without_native_task_calls(self):
+        failed_id = 'native-001'
+        error = 'Original history temporarily unavailable for ' + failed_id
+        self.source.read_errors[failed_id] = NativeRequestRejected(error)
         recent = self.run_pass()
-        self.assertEqual((recent['status'], recent['seen'], recent['indexed'], recent['older_available']),
-                         ('completed', 200, 200, True))
+        self.assertEqual((recent['status'], recent['seen'], recent['indexed'], recent['failed'], recent['older_available']),
+                         ('completed', 200, 199, 1, True))
+        self.assertEqual(recent['read_failure'], {'thread_id': failed_id, 'error': error})
+        self.assertEqual(recent['retryable_failures'], 1)
+        healthy = self.index.search('Original evidence 73')['results']
         self.assertEqual(self.index.search('OLDER-230')['total'], 0)
         before = len(self.source.calls)
         self.reopen()
         self.assertEqual(len(self.source.calls), before)
-        self.scanner.status()
+        self.assertEqual(self.scanner.status(), recent)
         self.assertEqual(len(self.source.calls), before)
         older = self.run_pass(op='older')
         self.assertEqual((older['status'], older['seen'], older['indexed'], older['older_available']),
                          ('completed', 60, 60, False))
+        # A later healthy pass must not hide an outstanding original failure.
+        self.assertEqual(older['read_failure'], recent['read_failure'])
+        self.assertEqual(older['retryable_failures'], 1)
         hit = self.index.search('OLDER-230')['results'][0]
         self.assertEqual((hit['thread_id'], hit['turn_id'], hit['item_id']),
                          ('native-230', 'turn-230', 'answer-230'))
+        self.assertEqual(self.index.stats()['indexed_threads'], 259)
+        self.assertEqual(self.index.search('Original evidence 73')['results'], healthy)
+        # Retry reads only the failed original and removes its saved diagnostic.
+        del self.source.read_errors[failed_id]
+        before = len(self.source.calls)
+        retried = self.run_pass(op='retry')
+        self.assertEqual(self.source.calls[before:], [
+            ('thread/read', {'threadId': failed_id, 'includeTurns': True})])
+        self.assertEqual((retried['status'], retried['indexed'], retried['failed'], retried['retryable_failures']),
+                         ('completed', 1, 0, 0))
+        self.assertNotIn('read_failure', retried)
+        recovered = self.index.search('Original evidence 1')['results']
+        self.assertTrue(any(row['thread_id'] == failed_id for row in recovered))
         self.assertEqual(self.index.stats()['indexed_threads'], 260)
+        self.assertEqual(self.index.search('Original evidence 73')['results'], healthy)
+        self.reopen()
+        self.assertNotIn('read_failure', self.scanner.status())
         self.assertEqual(self.store.sessions(), [])
         self.assertTrue(all(method in ('thread/list', 'thread/read') for method, _ in self.source.calls))
         self.assertTrue(all(1 <= params['limit'] <= 30 for method, params in self.source.calls if method == 'thread/list'))

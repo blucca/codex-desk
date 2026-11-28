@@ -7,6 +7,10 @@ import threading
 import time
 
 
+_READ_ERROR_KEY = '_desk_read_error'
+_MAX_READ_ERROR_CHARS = 2000
+
+
 class NativeHistoryScanner:
     """One launch-owned scanner; no worker or native request starts on reopen."""
 
@@ -72,6 +76,10 @@ class NativeHistoryScanner:
             result.update(native_home=self.native_home,
                           older_available=continuation is not None and not continuation['exhausted'],
                           resumable=self._unfinished(job), retryable_failures=len(state['failed_rows']))
+            if state['failed_rows']:
+                first = state['failed_rows'][0]
+                result['read_failure'] = {'thread_id': first['id'],
+                                          'error': first.get(_READ_ERROR_KEY)}
             return result
 
     def start(self, limit=200, *, op='recent'):
@@ -160,10 +168,13 @@ class NativeHistoryScanner:
             state['continuation'] = copy.deepcopy(checkpoint)
         self._save(state)
 
-    def _read(self, meta):
+    def _read(self, meta, *, force_read=False):
         if not isinstance(meta, dict) or not isinstance(meta.get('id'), str):
             raise ValueError('Native conversation metadata unavailable')
-        if not self.index.needs_snapshot(meta):
+        # Failed-row diagnostics belong to Desk, never to native metadata or a
+        # supplied snapshot. Legacy failed rows have no diagnostic key.
+        meta = {key: value for key, value in meta.items() if key != _READ_ERROR_KEY}
+        if not force_read and not self.index.needs_snapshot(meta):
             self.index.catch_up_bindings(meta['id'])
             return 'skipped'
         thread = self.desk.history(meta['id'])
@@ -192,13 +203,18 @@ class NativeHistoryScanner:
         job = state['job']
         checkpoint = job['checkpoint']
         meta = checkpoint['pending'][0]
+        outstanding = (isinstance(meta, dict) and any(
+            row.get('id') == meta.get('id') for row in state['failed_rows']))
         try:
-            field = self._read(meta)
-        except Exception:
+            # An unchanged older cache cannot confirm a failed original read.
+            field = self._read(meta, force_read=outstanding)
+        except Exception as error:
             field = 'failed'
             if isinstance(meta, dict) and isinstance(meta.get('id'), str):
                 state['failed_rows'] = [row for row in state['failed_rows'] if row.get('id') != meta['id']]
-                state['failed_rows'].append(meta)
+                failed = {key: value for key, value in meta.items() if key != _READ_ERROR_KEY}
+                failed[_READ_ERROR_KEY] = str(error)[:_MAX_READ_ERROR_CHARS]
+                state['failed_rows'].append(failed)
         else:
             if isinstance(meta, dict):
                 state['failed_rows'] = [row for row in state['failed_rows'] if row.get('id') != meta['id']]

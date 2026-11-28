@@ -58,7 +58,21 @@ async def run():
                 await page.locator('#recall-query').fill('retry budget')
                 await page.locator('#recall-query').press('Enter')
                 await page.wait_for_function("$('recall-summary').textContent.includes('not indexed yet')")
+                fixture.fail_history_once = True
                 await page.locator('#recall-index').click()
+                await page.wait_for_function("$('recall-index-error').textContent.includes('Original history temporarily unavailable')")
+                assert SOURCE in await page.locator('#recall-index-error').inner_text()
+                assert fixture.prepared() == original_preparation and fixture.requests == []
+                # Reopening checks the durable failure; only explicit Retry rereads it.
+                await page.locator('#recall-close').click()
+                reads = len(fixture.history_calls)
+                await page.locator('#search-saved-content').click()
+                await page.wait_for_function("!$('recall-index-error').hidden")
+                assert len(fixture.history_calls) == reads
+                await page.locator('#recall-query').fill('retry budget')
+                await page.locator('#recall-query').press('Enter')
+                await page.locator('#recall-index-retry').click()
+                await page.wait_for_function("$('recall-index-error').hidden&&$('recall-results').querySelector('.recall-read')")
                 await page.locator('#recall-results .recall-read').click(); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
                 # Read this result's own instruction, response and command before reusing it.
@@ -154,7 +168,7 @@ async def run():
                 assert fixture.prepared()['queue'] == expected['queue'] and fixture.prepared()['other'] == original_preparation['other']
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Index remembered original, read its own instruction/response/command, retain preparation, cold source return, recover one completed Run without replay'}
+                result = {'result': 'PASS', 'journey': 'Recover a diagnosed failed index read, read the remembered original’s own instruction/response/command, retain preparation, cold source return, recover one completed Run without replay'}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
                 await page.screenshot(path=str(evidence/'failed.png'))
