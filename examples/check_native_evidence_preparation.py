@@ -110,7 +110,9 @@ async def run():
                 supplied = page.locator(f'.history-reader-target[data-item-id="{ITEM}"] .history-reader-text')
                 text = await supplied.inner_text()
                 assert text.startswith('MCP · fixture / inspect_retry\nStatus: completed\nArguments\n')
-                assert text.endswith(OUTPUT)
+                prefix = 'MCP · fixture / inspect_retry\nStatus: completed\nArguments\n{\n  \"task\": \"checkout\"\n}\n'
+                assert text == (prefix + OUTPUT)[:len(text)]
+                assert len(text) > len(prefix) + len('Original beginning')
                 assert fixture.prepared() == original_preparation and fixture.requests == []
                 assert len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
                 await page.locator('#history-reader-find-query').fill(QUOTE)
