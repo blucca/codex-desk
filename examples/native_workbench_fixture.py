@@ -11,12 +11,17 @@ from test_approval_lifecycle import NativeHTTPFixture
 from codex_desk.server import handler
 from codex_desk.drafts import save_draft, load_draft
 from codex_desk.followups import add_followup, followup_snapshot
+from codex_desk.evidence_reference import capture_reference, format_evidence_block
+from codex_desk.handoff import visible_text
 
 ACCESS = 'local-workbench-fixture'
 SOURCE, TURN, ITEM = 'source-A', 'source-turn', 'source-command'
 INSTRUCTION_ITEM, RESPONSE_ITEM = 'source-instruction', 'source-response'
 CWD_ITEM, CWD_COMMAND = 'source-build-command', 'bun run build'
 CWD_QUOTE = "src/pages/settings.tsx(131,17): error TS2304: Cannot find name 'confirmDialog'."
+CONTINUED_TURN, CONTINUED_INSTRUCTION_ITEM, CONTINUED_RESPONSE_ITEM = 'source-continued-turn', 'source-continued-instruction', 'source-continued-response'
+CONTINUED_INSTRUCTION = 'Check the earlier dashboard build before preparing the next task.'
+CONTINUED_RESPONSE = 'Use the earlier dashboard build result before changing the next task.'
 PARAGRAPH_ITEM = 'source-paragraph'
 PARAGRAPH_CLUE, PARAGRAPH_RAW = 'Hello World', 'Hello\nWorld'
 MULTIWORD_ITEM = 'source-inline-phrase'
@@ -69,6 +74,9 @@ class WorkbenchFixture(NativeHTTPFixture):
                  'phase': 'final_answer', 'text': RESPONSE}]}]}
         self.http, self.history_calls = [], []
         self.fail_history_once = False
+        self.hold_next_history_read = False
+        self.history_reply_entered, self.history_reply_release = threading.Event(), threading.Event()
+        self.history_reply_release.set()
         self.drop_reply = False
         self.hold_reply = False
         self.reply_entered, self.reply_release = threading.Event(), threading.Event()
@@ -87,7 +95,12 @@ class WorkbenchFixture(NativeHTTPFixture):
                 if owner.fail_history_once:
                     owner.fail_history_once = False
                     raise RuntimeError('Original history temporarily unavailable')
-                return {'thread': copy.deepcopy(owner.original)}
+                snapshot = copy.deepcopy(owner.original)
+                if owner.hold_next_history_read:
+                    owner.hold_next_history_read = False
+                    owner.history_reply_entered.set()
+                    assert owner.history_reply_release.wait(20), 'Unreleased original read'
+                return {'thread': snapshot}
 
         class Reader(Catalog):
             def __init__(self, *args):
@@ -129,6 +142,20 @@ class WorkbenchFixture(NativeHTTPFixture):
         self.server_thread.start()
         self.url = f'http://127.0.0.1:{self.server.server_port}/#access={ACCESS}'
 
+    def add_continued_instruction(self):
+        """Freeze one later supplied task referring to this original's earlier build."""
+        assert not any(turn['id'] == CONTINUED_TURN for turn in self.original['turns'])
+        command, = (item for item in self.original['turns'][0]['items'] if item['id'] == CWD_ITEM)
+        text = visible_text(command); start = text.index(CWD_QUOTE)
+        self.continued_command_reference = capture_reference(self.original,
+            native_home=self.desk.native_home_namespace(), thread_id=SOURCE, turn_id=TURN, item_id=CWD_ITEM,
+            quote_start=start, quote_end=start+len(CWD_QUOTE), text_for_item=visible_text, expected_quote=CWD_QUOTE)
+        instruction = CONTINUED_INSTRUCTION+'\n\n'+format_evidence_block(self.continued_command_reference)
+        self.original['turns'].append({'id': CONTINUED_TURN, 'status': 'completed', 'items': [
+            {'id': CONTINUED_INSTRUCTION_ITEM, 'type': 'userMessage', 'content': [{'type': 'text', 'text': instruction}]},
+            {'id': CONTINUED_RESPONSE_ITEM, 'type': 'agentMessage', 'phase': 'final_answer', 'text': CONTINUED_RESPONSE}]})
+        return instruction
+
     def transport(self, method, params):
         assert method == 'turn/start'
         self.requests.append({'method': method, 'params': copy.deepcopy(params)})
@@ -149,5 +176,6 @@ class WorkbenchFixture(NativeHTTPFixture):
                 'other': load_draft(self.desk.store, self.other)}
 
     def stop(self):
+        self.history_reply_release.set()
         self.reply_release.set()
         self.doCleanups()

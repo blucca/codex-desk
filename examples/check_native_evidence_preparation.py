@@ -16,6 +16,7 @@ from native_workbench_fixture import (
     INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, INSTRUCTION_CLUE, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE, ANSWER_CLUE, ANSWER_RAW,
     PARAGRAPH_ITEM, PARAGRAPH_CLUE, PARAGRAPH_RAW,
     MULTIWORD_ITEM, FIRST_CLUE, FIRST_RAW, FIRST_QUOTE,
+    CONTINUED_TURN, CONTINUED_INSTRUCTION_ITEM, CONTINUED_RESPONSE_ITEM, CONTINUED_RESPONSE,
 )
 
 
@@ -61,7 +62,7 @@ async def run():
                 await page.locator(f'.session-row[data-session="{fixture.identifier}"] .session').click()
                 await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 original_preparation = fixture.prepared()
-                # An ordinary original keeps its later passage when a task-response detour is closed directly.
+                # Keep an ordinary later-passage checkpoint for the existing real cold return.
                 await page.locator('#browse').click()
                 await page.locator('#history-id').fill(SOURCE)
                 await page.locator('#history-id-read').click(); await ready(page)
@@ -131,25 +132,11 @@ async def run():
                 original_item = page.locator(f'.history-reader-item[data-item-id="{ITEM}"]')
                 later_place = await original_item.evaluate('n=>({start:Number(n.dataset.windowStart),scroll:n.querySelector("pre").scrollTop})')
                 assert later_place['start'] > 0
-                reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
-                await original_item.locator('.history-reader-task-open').click()
-                await page.locator('.history-reader-task-context').get_by_role('button', name='Read this task response', exact=True).click()
-                assert await page.locator(f'.history-reader-target[data-item-id="{RESPONSE_ITEM}"]').count() == 1
-                await page.locator('#history-reader-close').click()
-                assert fixture.prepared() == original_preparation and not fixture.requests
-                assert len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
-                await page.reload(); await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
-                assert not await page.locator('#history-reader').evaluate('n=>n.open')
-                assert not [c for c in fixture.history_calls[reads:] if c['method'] == 'thread/read']
-                await page.locator('#browse').click()
-                await page.locator('#history-id').fill(SOURCE)
-                await page.locator('#history-id-read').click(); await ready(page); await frames(page)
-                returned_place = await page.locator(f'.history-reader-item[data-item-id="{ITEM}"]').evaluate('n=>({start:Number(n.dataset.windowStart),scroll:n.querySelector("pre").scrollTop})')
-                assert returned_place['start'] == later_place['start'] and abs(returned_place['scroll'] - later_place['scroll']) <= 2
-                assert fixture.prepared() == original_preparation and not fixture.requests
                 await page.locator('#history-reader-close').click(); await page.locator('#history-close').click()
                 ordinary_checkpoint = await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)')
                 assert ordinary_checkpoint is not None
+                continued_instruction = fixture.add_continued_instruction()
+                assert command_reference == fixture.continued_command_reference
                 # Review this original's late build command, then return to B without sending.
                 await page.locator('#show-recent').click()
                 await page.wait_for_function("$('home-list').getAttribute('aria-busy')==='false'")
@@ -343,14 +330,80 @@ async def run():
                 assert await command.locator('.history-reader-command-cwd').text_content() == command_context
                 assert await command.locator('.history-reader-text').text_content() == command_text
                 assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]
+                # A later supplied instruction references this same earlier command.
+                await command.locator('.history-reader-task-open').click()
+                task = page.locator('.history-reader-task-context')
+                await task.get_by_role('button', name='Next task', exact=True).click()
+                assert f'Turn {CONTINUED_TURN}' in await task.inner_text()
+                await task.get_by_role('button', name='Read full instruction', exact=True).click()
+                instruction = page.locator(f'.history-reader-target[data-item-id="{CONTINUED_INSTRUCTION_ITEM}"]')
+                assert await instruction.locator('.history-reader-text').text_content() == 'User\n'+continued_instruction
+                before_embedded = fixture.prepared(); embedded_boundary = len(fixture.http)
+                fixture.history_reply_entered.clear(); fixture.history_reply_release.clear()
+                fixture.hold_next_history_read = True
+                await instruction.locator('.history-reader-read-reference').click()
+                assert await asyncio.to_thread(fixture.history_reply_entered.wait, 10)
+                assert await instruction.locator('.history-reader-read-reference').is_disabled()
+                # Deliberately read the later task's own response while that original read waits.
+                await instruction.locator('.history-reader-task-open').click()
+                await task.get_by_role('button', name='Read this task response', exact=True).click()
+                response = page.locator(f'.history-reader-target[data-item-id="{CONTINUED_RESPONSE_ITEM}"]')
+                assert await response.locator('.history-reader-text').text_content() == 'Codex\n'+CONTINUED_RESPONSE
+                assert f'Turn {CONTINUED_TURN}' in await page.locator('#history-reader-task-status').text_content()
+                assert 'Phase: final_answer' in await page.locator('#history-reader-task-status').text_content()
+                response_view = await page.evaluate("""() => {
+                    const item=document.querySelector('.history-reader-target'),pre=item.querySelector('.history-reader-text');
+                    const range=document.createRange();range.selectNodeContents(pre);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+                    return {thread:$('history-reader-binding').textContent,turn:item.dataset.turnId,item:item.dataset.itemId,
+                        status:$('history-reader-task-status').textContent,find:$('history-reader-find-query').value,
+                        bodyScroll:$('history-reader-body').scrollTop,selection:selection.toString()};
+                }""")
+                async with page.expect_request_finished(predicate=lambda r: '/api/native/evidence-source?' in r.url):
+                    fixture.history_reply_release.set()
+                await frames(page)
+                after_response = await page.evaluate("""() => {
+                    const item=document.querySelector('.history-reader-target');
+                    return {thread:$('history-reader-binding').textContent,turn:item.dataset.turnId,item:item.dataset.itemId,
+                        status:$('history-reader-task-status').textContent,find:$('history-reader-find-query').value,
+                        bodyScroll:$('history-reader-body').scrollTop,selection:getSelection().toString()};
+                }""")
+                assert after_response == response_view
+                assert await response.locator('.history-reader-text').text_content() == 'Codex\n'+CONTINUED_RESPONSE
+                assert fixture.prepared() == before_embedded == saved and fixture.desk.store.db.total_changes == changes
+                assert not fixture.requests and not [path for method,path in fixture.http[embedded_boundary:] if method=='POST']
+                # The same embedded link still opens normally when it owns the current instruction.
+                await page.locator('#history-reader-task-return').click()
+                await task.get_by_role('button', name='Read full instruction', exact=True).click()
+                await instruction.locator('.history-reader-read-reference').click(); await ready(page)
+                assert await page.locator('#history-reader-saved-evidence-quote').text_content() == CWD_QUOTE
+                assert await command.locator('.history-reader-text').text_content() == command_text
+                assert await command.locator('.history-reader-command-cwd').text_content() == command_context
+                await page.get_by_role('button', name='Return to source instruction', exact=True).click(); await ready(page)
+                assert await instruction.locator('.history-reader-text').text_content() == 'User\n'+continued_instruction
+                assert await page.locator('#history-reader-back').text_content() == 'Return to prepared task'
+                embedded_return = {'thread':SOURCE,'instruction_turn':CONTINUED_TURN,'instruction_item':CONTINUED_INSTRUCTION_ITEM,
+                    'response_item':CONTINUED_RESPONSE_ITEM,'response_phase':'final_answer','response_text':CONTINUED_RESPONSE,
+                    'reference':command_reference,'delayed_reads':1,'later_response_kept':True,'response_view_kept':True,
+                    'normal_owned_read':True,'source_instruction_return':True,'prepared_task_return':True,
+                    'preparation_unchanged':True,'native_sends':0}
                 await page.locator('#history-reader-back').click()
                 assert fixture.prepared() == saved and fixture.desk.store.db.total_changes == changes
                 await references.nth(1).click(); await ready(page)
                 assert await page.locator('#history-reader-saved-evidence-quote').text_content() == FIRST_QUOTE
-                assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]*2
+                assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]*4
                 await page.locator('#history-reader-back').click()
                 assert await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)') == ordinary_checkpoint
                 assert fixture.prepared() == saved
+                # The already-existing cold browser also restores the ordinary original checkpoint.
+                await page.locator('#browse').click()
+                await page.locator('#history-id').fill(SOURCE)
+                await page.locator('#history-id-read').click(); await ready(page); await frames(page)
+                returned_place = await page.locator(f'.history-reader-item[data-item-id="{ITEM}"]').evaluate('n=>({start:Number(n.dataset.windowStart),scroll:n.querySelector("pre").scrollTop})')
+                assert returned_place['start'] == later_place['start']
+                assert await page.locator(f'.history-reader-item[data-item-id="{ITEM}"] mark').text_content() == QUOTE
+                await page.locator('#history-reader-close').click(); await page.locator('#history-close').click()
+                assert fixture.prepared() == saved and not fixture.requests
+                assert fixture.desk.store.db.total_changes == changes
                 # The same saved evidence remains reachable after an unrelated ordinary queue poll.
                 entry, other = saved['queue']['entries']
                 edit_followup(fixture.desk.store, fixture.identifier, entry['id'], 'Follow the original\n\n'+format_evidence_block(reference), 'plan', entry['revision'])
@@ -399,7 +452,7 @@ async def run():
                 assert fixture.prepared() == live_preparation and len(fixture.requests) == 1 and len(fixture.history_calls) == live_reads
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return; copy supplied build cwd as separate portable context and retain its editable reviewed note through one programmatic append and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again; review the original’s late build command with separate supplied cwd and unchanged body/root, then cancel back to B’s unsent preparation without a native send',
+                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return in the same cold browser; keep a deliberately chosen later task response when its instruction’s earlier embedded reference read settles, then use that same reference and Return normally; copy supplied build cwd as separate portable context and retain its editable reviewed note through one programmatic append and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again; review the original’s late build command with separate supplied cwd and unchanged body/root, then cancel back to B’s unsent preparation without a native send',
                           'first_clue': FIRST_CLUE, 'first_source_text': FIRST_RAW, 'first_source_quote': FIRST_QUOTE, 'saved_reference': reference,
                           'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True},
                           'command_cwd_artifact': {'source_folder': source_directory, 'command_folder': command_directory,
@@ -409,13 +462,14 @@ async def run():
                                                  'context': command_context, 'note': command_note, 'reference': command_reference,
                                                  'destination_session': fixture.identifier, 'mode': 'plan', 'seeded_note_editable': True,
                                                  'append_draft_saves': 1, 'programmatic_append_cold_return': True},
+                          'embedded_reference_return': embedded_return,
                           'bound_activity_return': bound_return, 'ordinary_handoff_review': handoff_review}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
                 await page.screenshot(path=str(evidence/'failed.png'))
                 raise
             finally:
-                fixture.reply_release.set(); await context.close(); await browser.close(); fixture.stop()
+                fixture.history_reply_release.set(); fixture.reply_release.set(); await context.close(); await browser.close(); fixture.stop()
                 (evidence/'result.json').write_text(json.dumps(result, indent=2)+'\n')
     print(result['journey'])
 

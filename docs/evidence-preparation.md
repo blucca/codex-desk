@@ -124,6 +124,18 @@ belongs to another task and is not used in its place. Navigating task context,
 instruction and response uses the already-read original snapshot. **Refresh
 original** is the separate action that reads the native source again.
 
+### Follow a reference inside an original instruction
+
+A supplied user instruction can itself contain a saved evidence block. Choose
+**Read referenced original** beside it to read the captured earlier excerpt.
+**Return to source instruction** brings you back to that same instruction; the
+outer **Return to prepared task** still returns to B's unchanged preparation.
+
+While a referenced original is loading, you can choose **Read containing task**
+and **Read this task response** instead. That later destination stays in place
+when the earlier read finishes. Choose the instruction's reference again when
+you want to follow it; its quote, source identity and ordinary Return are unchanged.
+
 ## Jump to a remembered user instruction
 
 Within task context, enter a phrase in **Jump to supplied user instruction** and
