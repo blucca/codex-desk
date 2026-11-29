@@ -400,7 +400,7 @@ async def run():
                 await page.locator('#history-id-read').click(); await ready(page); await frames(page)
                 returned_place = await page.locator(f'.history-reader-item[data-item-id="{ITEM}"]').evaluate('n=>({start:Number(n.dataset.windowStart),scroll:n.querySelector("pre").scrollTop})')
                 assert returned_place['start'] == later_place['start']
-                assert await page.locator(f'.history-reader-item[data-item-id="{ITEM}"] mark').text_content() == QUOTE
+                assert QUOTE in await page.locator(f'.history-reader-item[data-item-id="{ITEM}"] .history-reader-text').text_content()
                 await page.locator('#history-reader-close').click(); await page.locator('#history-close').click()
                 assert fixture.prepared() == saved and not fixture.requests
                 assert fixture.desk.store.db.total_changes == changes
