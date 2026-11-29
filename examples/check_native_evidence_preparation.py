@@ -124,6 +124,44 @@ async def run():
                 await page.locator('#history-reader-close').click(); await page.locator('#history-close').click()
                 ordinary_checkpoint = await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)')
                 assert ordinary_checkpoint is not None
+                # Review this original's late build command, then return to B without sending.
+                await page.locator('#show-recent').click()
+                await page.wait_for_function("$('home-list').getAttribute('aria-busy')==='false'")
+                await page.get_by_role('button', name='Browse all conversations', exact=True).click()
+                source_row = page.locator(f'#native-list .native-row[data-thread="{SOURCE}"]')
+                review_handoff = source_row.get_by_role('button', name='Review handoff', exact=True)
+                await review_handoff.wait_for()
+                reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
+                boundary = len(fixture.http)
+                await review_handoff.click()
+                await page.locator('#handoff-text').wait_for(state='visible')
+                handoff_text = await page.locator('#handoff-text').input_value()
+                handoff_block = handoff_text.split('Item '+CWD_ITEM+'\n', 1)[1].split('\n\n---\n\n', 1)[0]
+                assert handoff_block == command_context+'\n\n'+command_text
+                assert handoff_text.count(command_context) == 1
+                assert '\nWorking directory: '+source_directory+'\nSource provider:' in handoff_text
+                assert await page.locator('#handoff-cwd').input_value() == source_directory
+                assert await page.evaluate('selected') == fixture.identifier
+                assert fixture.prepared() == original_preparation and not fixture.requests
+                assert fixture.desk.store.db.total_changes == changes
+                assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]
+                review_posts = [path for method, path in fixture.http[boundary:] if method == 'POST']
+                assert review_posts == ['/api/handoff']
+                await page.locator('#preview-close').click()
+                assert not await page.locator('#preview').evaluate('n=>n.open')
+                await page.locator('#recent-return').click()
+                assert not await page.locator('#recent-work').evaluate('n=>n.open')
+                assert await page.locator('#prompt').input_value() == original_preparation['draft']['text']
+                assert await page.evaluate('selected') == fixture.identifier
+                assert fixture.prepared() == original_preparation and not fixture.requests
+                assert fixture.desk.store.db.total_changes == changes
+                handoff_review = {'source_thread': SOURCE, 'command_item': CWD_ITEM,
+                                  'source_folder': source_directory, 'command_folder': command_directory,
+                                  'target_folder': source_directory, 'context': command_context,
+                                  'command_body': command_text, 'handoff_command_block': handoff_block,
+                                  'command_body_unchanged': True, 'root_kept': True,
+                                  'preparation_unchanged': True, 'native_sends': 0,
+                                  'review_requests': len(review_posts), 'cancelled': True}
                 # Paste the portable context and unchanged block as ordinary unsent text.
                 pasted = original_preparation['draft']['text']+'\n\n'+command_artifact
                 before_paste = original_preparation
@@ -215,7 +253,7 @@ async def run():
                 await task.get_by_role('button', name='Read this task’s evidence', exact=True).click()
                 rows = page.locator('.history-reader-task-evidence-row')
                 assert await rows.evaluate_all('ns=>ns.map(n=>[n.dataset.turnId,n.dataset.itemId])') == [
-                    [TURN, INSTRUCTION_ITEM], [TURN, CWD_ITEM], [TURN, ITEM], [TURN, PARAGRAPH_ITEM], [TURN, MULTIWORD_ITEM], [TURN, RESPONSE_ITEM]]
+                    [TURN, INSTRUCTION_ITEM], [TURN, ITEM], [TURN, CWD_ITEM], [TURN, PARAGRAPH_ITEM], [TURN, MULTIWORD_ITEM], [TURN, RESPONSE_ITEM]]
                 await page.locator(f'.history-reader-task-evidence-row[data-item-id="{ITEM}"]').get_by_role('button', name='Read full original item', exact=True).click()
                 supplied = page.locator(f'.history-reader-target[data-item-id="{ITEM}"] .history-reader-text')
                 text = await supplied.text_content()
@@ -344,13 +382,13 @@ async def run():
                 assert fixture.prepared() == live_preparation and len(fixture.requests) == 1 and len(fixture.history_calls) == live_reads
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return; retain supplied build cwd as separate portable context through manual paste and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again',
+                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return; retain supplied build cwd as separate portable context through manual paste and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again; review the original’s late build command with separate supplied cwd and unchanged body/root, then cancel back to B’s unsent preparation without a native send',
                           'first_clue': FIRST_CLUE, 'first_source_text': FIRST_RAW, 'first_source_quote': FIRST_QUOTE, 'saved_reference': reference,
                           'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True},
                           'command_cwd_artifact': {'source_folder': source_directory, 'command_folder': command_directory,
                                                    'context': command_context, 'reference': command_reference,
                                                    'canonical_block_retained': True, 'manual_paste_cold_return': True},
-                          'bound_activity_return': bound_return}
+                          'bound_activity_return': bound_return, 'ordinary_handoff_review': handoff_review}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
                 await page.screenshot(path=str(evidence/'failed.png'))

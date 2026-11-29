@@ -1,4 +1,6 @@
 """Build an editable handoff from visible native task evidence."""
+import json
+
 from .evidence import collaboration_text, review_json, tool_text
 
 def visible_text(item):
@@ -39,6 +41,15 @@ def turn_text(turn):
     return '\n'.join(lines)
 
 
+def _command_cwd_context(item):
+    cwd = item.get('cwd')
+    if item.get('type') != 'commandExecution' or not isinstance(cwd, str) or not cwd:
+        return ''
+    quoted = json.dumps(cwd, ensure_ascii=False).translate(
+        {0x85: '\\u0085', 0x2028: '\\u2028', 0x2029: '\\u2029'})
+    return 'Command working directory: ' + quoted
+
+
 def build_handoff(thread, max_chars=24000):
     header = ('Continue the project task using this reviewed handoff. Check the current workspace before making further changes.\n\n'
               + 'Source thread: ' + thread['id'] + '\nWorking directory: ' + thread.get('cwd', '')
@@ -51,7 +62,8 @@ def build_handoff(thread, max_chars=24000):
         for item in turn.get('items', []):
             text = visible_text(item)
             if text:
-                blocks.append(('Item ' + item['id'] + '\n' + text))
+                context = _command_cwd_context(item)
+                blocks.append(('Item ' + item['id'] + '\n' + (context + '\n\n' if context else '') + text))
         outcome = turn_text(turn)
         if outcome:
             blocks.append(outcome)

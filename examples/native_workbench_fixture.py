@@ -53,14 +53,14 @@ class WorkbenchFixture(NativeHTTPFixture):
             'turns': [{'id': TURN, 'status': 'completed', 'items': [
                 {'id': INSTRUCTION_ITEM, 'type': 'userMessage',
                  'content': [{'type': 'text', 'text': INSTRUCTION}]},
-                {'id': CWD_ITEM, 'type': 'commandExecution', 'command': CWD_COMMAND,
-                 'cwd': str(self.path / 'removed-A' / 'dashboard'), 'status': 'failed',
-                 'exitCode': 1, 'aggregatedOutput': CWD_QUOTE+'\n'},
                 {'id': ITEM, 'type': 'mcpToolCall', 'server': 'fixture', 'tool': 'inspect_retry',
                  'status': 'completed', 'arguments': {'task': 'checkout'},
                  'result': {'content': [
                      {'type': 'text', 'text': OUTPUT.rsplit('\nOriginal end', 1)[0]},
                      {'type': 'text', 'text': 'Original end'}]}},
+                {'id': CWD_ITEM, 'type': 'commandExecution', 'command': CWD_COMMAND,
+                 'cwd': str(self.path / 'removed-A' / 'dashboard'), 'status': 'failed',
+                 'exitCode': 1, 'aggregatedOutput': CWD_QUOTE+'\n'},
                 {'id': PARAGRAPH_ITEM, 'type': 'agentMessage',
                  'phase': 'commentary', 'text': PARAGRAPH_RAW},
                 {'id': MULTIWORD_ITEM, 'type': 'agentMessage',

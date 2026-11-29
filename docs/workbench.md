@@ -144,6 +144,8 @@ Saving does not reconfigure a running native backend. If the profile is already 
 
 Choose **Continue with another provider** in an open session, or **Review handoff** beside a saved conversation. Review the visible messages, commands, file changes and MCP results; state the next goal and select the target profile. Desk starts a **distinct native thread** with that reviewed text, leaving the original rollout intact. Reading a handoff does not run a model turn or attempt compaction through the old provider. Encrypted reasoning is not replayed into the new thread. Pending commands retain their reported status; an unreported exit or output is shown as unreported, so you can review that evidence before continuing.
 
+In reviewed evidence, each command's supplied **Command working directory** is shown as a JSON-quoted path beside its command and output. The source header and **Project folder** keep the conversation root. Use that execution context when checking a subfolder build, and choose the next target folder explicitly.
+
 Canceling the handoff retains that source’s edited goal and evidence for this page; reviewing another source keeps its preparation separate. Starting captures the exact reviewed text and keeps one target for that request. A completed response clears only the submitted edits; later typing and another open review stay in place.
 
 If the local response is lost, choose **Check retained request** to recover the same target. Desk keeps only an opaque request ID in this tab’s session storage; the reviewed task and admission receipt remain in the private local database. Reopening the source after a page or server restart reads that saved request without sending another task. **Review retained target** (or **Open retained conversation** after acceptance) takes you to the exact retained preparation. A rejected or uncertain native admission uses the ordinary follow-up receipt review in that target; review it before sending again. **Prepare a different task** explicitly starts a separate request once the prior admission is resolved.
@@ -166,7 +168,7 @@ This is useful when the old provider is unavailable and you want to carry useful
 - New output follows when you are already at the bottom; reading older results keeps your place. **Latest output ↓** returns to the next-task box.
 - Ordered session-bound follow-ups with explicit Send next, revisioned editing and restart-safe receipt review.
 - Project-bound unsent text and Work/Plan drafts saved in the private local database, restored after page or Desk restart.
-- Reviewed provider handoffs with visible tool evidence; media/resource descriptors without external fetching.
+- Reviewed provider handoffs with visible tool evidence and supplied command execution directories; media/resource descriptors without external fetching.
 
 The ordinary workbench owns its app-server processes. Closing the browser leaves its backend task running; stopping the Desk server terminates its owned app-servers. An already-running Desktop backend is inspected separately below.
 
