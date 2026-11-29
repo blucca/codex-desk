@@ -14,7 +14,8 @@ from playwright.async_api import async_playwright
 from native_workbench_fixture import (
     WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER,
     INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, INSTRUCTION_CLUE, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE, ANSWER_CLUE, ANSWER_RAW,
-    PARAGRAPH_ITEM, FIRST_CLUE, FIRST_RAW,
+    PARAGRAPH_ITEM, PARAGRAPH_CLUE, PARAGRAPH_RAW,
+    MULTIWORD_ITEM, FIRST_CLUE, FIRST_RAW, FIRST_QUOTE,
 )
 
 
@@ -118,15 +119,19 @@ async def run():
                 assert await read.evaluate('node=>node===document.activeElement')
                 await page.keyboard.press('Enter'); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
-                assert await page.locator('#history-reader-find-query').input_value() == FIRST_RAW
-                paragraph_target = page.locator(f'.history-reader-target[data-item-id="{PARAGRAPH_ITEM}"]')
-                assert await paragraph_target.locator('.history-reader-text').text_content() == 'Codex\n'+FIRST_RAW
-                assert await paragraph_target.locator('mark').text_content() == FIRST_RAW
+                assert await page.locator('#history-reader-find-query').input_value() == FIRST_QUOTE
+                first_target = page.locator(f'.history-reader-target[data-item-id="{MULTIWORD_ITEM}"]')
+                assert await first_target.locator('.history-reader-text').text_content() == 'Codex\n'+FIRST_RAW
+                assert await first_target.locator('mark').text_content() == FIRST_QUOTE
                 await page.locator('#history-reader-find-query').fill(FIRST_CLUE)
                 await page.locator('#history-reader-find-query').press('Enter')
                 await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
-                assert await page.locator(f'.history-reader-item[data-item-id="{PARAGRAPH_ITEM}"] mark').text_content() == FIRST_RAW
-                # Earlier identifier and terminal clues remain in this same original.
+                assert await page.locator(f'.history-reader-item[data-item-id="{MULTIWORD_ITEM}"] mark').text_content() == FIRST_QUOTE
+                # Earlier paragraph, identifier and terminal clues remain in this same original.
+                await page.locator('#history-reader-find-query').fill(PARAGRAPH_CLUE)
+                await page.locator('#history-reader-find-query').press('Enter')
+                await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
+                assert await page.locator(f'.history-reader-item[data-item-id="{PARAGRAPH_ITEM}"] mark').text_content() == PARAGRAPH_RAW
                 await page.locator('#history-reader-find-query').fill(ANSWER_CLUE)
                 await page.locator('#history-reader-find-query').press('Enter')
                 await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
@@ -168,7 +173,7 @@ async def run():
                 await task.get_by_role('button', name='Read this task’s evidence', exact=True).click()
                 rows = page.locator('.history-reader-task-evidence-row')
                 assert await rows.evaluate_all('ns=>ns.map(n=>[n.dataset.turnId,n.dataset.itemId])') == [
-                    [TURN, INSTRUCTION_ITEM], [TURN, ITEM], [TURN, PARAGRAPH_ITEM], [TURN, RESPONSE_ITEM]]
+                    [TURN, INSTRUCTION_ITEM], [TURN, ITEM], [TURN, PARAGRAPH_ITEM], [TURN, MULTIWORD_ITEM], [TURN, RESPONSE_ITEM]]
                 await page.locator(f'.history-reader-task-evidence-row[data-item-id="{ITEM}"]').get_by_role('button', name='Read full original item', exact=True).click()
                 supplied = page.locator(f'.history-reader-target[data-item-id="{ITEM}"] .history-reader-text')
                 text = await supplied.text_content()
@@ -185,18 +190,18 @@ async def run():
                 await backward_quote(page, target)
                 await page.set_viewport_size({'width': 390, 'height': 844}); await frames(page)
                 assert await page.evaluate('getSelection().toString()') == QUOTE
-                # Save the first recalled paragraph, not a replacement/flattened tool quote.
+                # Save the first recalled inline phrase: full raw body 24, selected quote 23.
                 await page.locator('#history-reader-task-evidence-return').click()
-                await page.locator(f'.history-reader-task-evidence-row[data-item-id="{PARAGRAPH_ITEM}"]').get_by_role('button', name='Read full original item', exact=True).click()
-                target = page.locator(f'.history-reader-target[data-item-id="{PARAGRAPH_ITEM}"]')
+                await page.locator(f'.history-reader-task-evidence-row[data-item-id="{MULTIWORD_ITEM}"]').get_by_role('button', name='Read full original item', exact=True).click()
+                target = page.locator(f'.history-reader-target[data-item-id="{MULTIWORD_ITEM}"]')
                 assert await target.locator('.history-reader-text').text_content() == 'Codex\n'+FIRST_RAW
                 await page.locator('#history-reader-find-query').fill(FIRST_CLUE)
                 await page.locator('#history-reader-find-query').press('Enter')
                 await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
-                assert await target.locator('mark').text_content() == FIRST_RAW
+                assert await target.locator('mark').text_content() == FIRST_QUOTE
                 assert fixture.prepared() == original_preparation and not fixture.requests
                 assert len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
-                await backward_quote(page, target, FIRST_RAW)
+                await backward_quote(page, target, FIRST_QUOTE)
                 review = target.locator('.history-reader-review-evidence')
                 for _ in range(16):
                     await page.keyboard.press('Tab')
@@ -214,10 +219,10 @@ async def run():
                 await page.locator('#evidence-preparation-append').click()
                 await page.wait_for_function("!$('evidence-preparation').open")
                 saved = fixture.prepared(); blocks = parse_evidence_blocks(saved['draft']['text'])
-                assert len(blocks) == 1 and blocks[0]['reference']['quote'] == FIRST_RAW
+                assert len(blocks) == 1 and blocks[0]['reference']['quote'] == FIRST_QUOTE
                 reference = blocks[0]['reference']
                 assert (reference['thread_id'], reference['turn_id'], reference['item_id'],
-                        reference['quote_start'], reference['quote_end']) == (SOURCE, TURN, PARAGRAPH_ITEM, 6, 17)
+                        reference['quote_start'], reference['quote_end']) == (SOURCE, TURN, MULTIWORD_ITEM, 6, 29)
                 assert saved['queue'] == original_preparation['queue']
                 await page.locator('#history-reader-back').click(); await page.locator('#recall-close').click()
                 storage = await context.storage_state(); await context.close()
@@ -231,7 +236,7 @@ async def run():
                 assert fixture.desk.store.db.total_changes == changes
                 await page.locator('#draft-evidence > summary').click()
                 await page.locator('#draft-evidence-list button').click(); await ready(page)
-                assert await page.locator('#history-reader-saved-evidence-quote').text_content() == FIRST_RAW
+                assert await page.locator('#history-reader-saved-evidence-quote').text_content() == FIRST_QUOTE
                 assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]
                 await page.locator('#history-reader-back').click()
                 assert await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)') == ordinary_checkpoint
@@ -266,8 +271,8 @@ async def run():
                 assert fixture.prepared()['queue'] == expected['queue'] and fixture.prepared()['other'] == original_preparation['other']
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recall Hello World from exact Hello\\nWorld, Find its original paragraph, inspect its own task response/tool evidence, retain that paragraph through preparation, cold exact-source return and one completed Run without replay; keep earlier inline/SGR clues and ordinary later-passage return',
-                          'first_clue': FIRST_CLUE, 'first_source_text': FIRST_RAW, 'saved_reference': reference,
+                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return',
+                          'first_clue': FIRST_CLUE, 'first_source_text': FIRST_RAW, 'first_source_quote': FIRST_QUOTE, 'saved_reference': reference,
                           'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True}}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}

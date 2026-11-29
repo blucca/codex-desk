@@ -4,14 +4,14 @@ title: "[Browser sample]: "
 body:
   - type: markdown
     attributes:
-      value: "Try https://blucca.github.io/codex-desk/demo/: find retry budget, read the checkout task’s response, then inspect its printf sample-checkout command and reported result. Tell us the step reached or first blocker. Continuing and saving preparation are optional."
+      value: "Try https://blucca.github.io/codex-desk/demo/: search the printed output label `case=400_then_200`, read that command’s containing task and response, then compare the runnable Python probe’s 503→200 and 400→200 cases. Identify today’s error class before changing the budget; keep the fresh-network/root-cause check. Tell us the step reached or first blocker. Continuing and saving preparation are optional."
   - type: dropdown
     id: reached-step
     attributes:
       label: Step reached in the sample
       options:
         - Open recent sample work
-        - Index and search for retry budget
+        - Index and search for case=400_then_200
         - Read original conversation
         - Read one task’s own evidence
         - Continue sample conversation
@@ -26,7 +26,7 @@ body:
     attributes:
       label: What happened?
       description: Tell us the result you reached or the first control that did not work as expected.
-      placeholder: I found the retry-budget response and read that same task’s printf sample-checkout command and reported result.
+      placeholder: I searched case=400_then_200, read that command’s task response and both Python probe cases, and chose to check today’s error class before changing the budget.
     validations:
       required: true
   - type: textarea

@@ -60,13 +60,16 @@ class EvidenceLifecycleTests(NativeRequestFixture):
         self.assertEqual(self.desk.store.get(self.identifier)['thread_id'], 'native-original')
 
     def test_prepared_queue_reservation_reopen_keeps_exact_original_revision(self):
-        # The first recalled plain paragraph keeps its LF and exact coordinates
-        # through this existing cold preparation/reservation journey.
-        raw, clue, quote = 'Hello\nWorld', 'Hello World', 'Hello\nWorld'
+        # The first recalled inline phrase keeps its complete raw body and exact
+        # selected prefix through this existing cold preparation/reservation journey.
+        raw, clue = 'Example of `Inline code`', 'Example of Inline code'
+        quote = raw[:-1]
         inline = ('Your `codex` launcher [automatically adds those overrides]'
                '(/home/dev-user/code/openai/project/dotslash-gen/bin/codex:1105), '
                'even though you did not specify any.')
-        self.source['turns'][0]['items'][0]['text'] = raw
+        self.source['turns'][0]['items'][0]['text'] = 'Hello\nWorld'
+        self.source['turns'][0]['items'].append({'id': 'source-multiword-clue',
+            'type': 'agentMessage', 'phase': 'commentary', 'text': raw})
         self.source['turns'][0]['items'].append({'id': 'source-inline-clue',
             'type': 'agentMessage', 'phase': 'final_answer', 'text': inline})
         index = NativeRecallIndex(self.desk.store)
@@ -76,8 +79,13 @@ class EvidenceLifecycleTests(NativeRequestFixture):
         self.assertEqual(result['total'], 1)
         found = result['results'][0]
         self.assertEqual((found['thread_id'], found['turn_id'], found['item_id'], found['match_text']),
-                         ('native-source-A', 'source-turn', 'source-item', quote))
+                         ('native-source-A', 'source-turn', 'source-multiword-clue', quote))
         self.assertEqual(index.search(quote)['total'], 1)
+        full = index.search(raw)
+        self.assertEqual((full['total'], full['results'][0]['match_text']), (1, raw))
+        # The prior paragraph retains its original item ID and literal LF.
+        paragraph = index.search('Hello World')['results'][0]
+        self.assertEqual((paragraph['item_id'], paragraph['match_text']), ('source-item', 'Hello\nWorld'))
         self.assertEqual(index.search('Codex Hello')['total'], 0)
         # Earlier identifier recall still selects its unchanged, separate item.
         previous = index.search('Your codex launcher')['results'][0]
@@ -88,7 +96,7 @@ class EvidenceLifecycleTests(NativeRequestFixture):
         self.assertEqual(list(self.desk.store.db.iterdump()), before)
         self.reference = capture_reference(self.source,
             native_home=self.desk.native_home_namespace(), thread_id='native-source-A',
-            turn_id='source-turn', item_id='source-item', quote_start=6,
+            turn_id='source-turn', item_id='source-multiword-clue', quote_start=6,
             quote_end=6 + len(quote), expected_quote=quote, text_for_item=self.item_text)
         self.block = format_evidence_block(self.reference)
         self.text = append_evidence_block('Existing Plan stays unsent.  保留\n  ', self.block)

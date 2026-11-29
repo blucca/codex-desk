@@ -288,6 +288,7 @@ def _link_deletions(value, blocked):
 
 
 _CODE_IDENTIFIER = re.compile(r'[A-Za-z][A-Za-z0-9_]*\Z')
+_CODE_WORDS = re.compile(r'[A-Za-z0-9]+(?: [A-Za-z0-9]+)+\Z')
 
 
 def _code_deletions(value, inline, hard):
@@ -298,7 +299,8 @@ def _code_deletions(value, inline, hard):
     deletions = []
     for left, right, ticks in inline:
         at = bisect_left(starts, right) - 1
-        if (ticks != 1 or not _CODE_IDENTIFIER.fullmatch(value[left + 1:right - 1])
+        if (ticks != 1 or not (_CODE_IDENTIFIER.fullmatch(value[left + 1:right - 1])
+                or _CODE_WORDS.fullmatch(value[left + 1:right - 1]))
                 or left and value[left - 1] not in ' \t\r\n'
                 or right < len(value) and value[right] not in ' \t\r\n'
                 or at >= 0 and excluded[at][1] > left):
@@ -353,7 +355,7 @@ def _link_projection(value):
 
 
 def _code_projection(value):
-    """Standalone identifiers plus delivered strong/HTTPS/SGR, in raw coords."""
+    """Identifiers/plain word phrases plus delivered strong/HTTPS/SGR, in raw coords."""
     return _inline_projection(value, code=True)
 
 

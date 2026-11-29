@@ -16,7 +16,10 @@ ACCESS = 'local-workbench-fixture'
 SOURCE, TURN, ITEM = 'source-A', 'source-turn', 'source-command'
 INSTRUCTION_ITEM, RESPONSE_ITEM = 'source-instruction', 'source-response'
 PARAGRAPH_ITEM = 'source-paragraph'
-FIRST_CLUE, FIRST_RAW = 'Hello World', 'Hello\nWorld'
+PARAGRAPH_CLUE, PARAGRAPH_RAW = 'Hello World', 'Hello\nWorld'
+MULTIWORD_ITEM = 'source-inline-phrase'
+FIRST_CLUE, FIRST_RAW = 'Example of Inline code', 'Example of `Inline code`'
+FIRST_QUOTE = FIRST_RAW[:-1]
 INSTRUCTION_CLUE = 'HTTP status: 400\nExpected attempts: 1'
 INSTRUCTION = 'Inspect the checkout retry limit before repeating the failing check.\n'+INSTRUCTION_CLUE
 ANSWER_CLUE = 'Your codex launcher'
@@ -54,6 +57,8 @@ class WorkbenchFixture(NativeHTTPFixture):
                      {'type': 'text', 'text': OUTPUT.rsplit('\nOriginal end', 1)[0]},
                      {'type': 'text', 'text': 'Original end'}]}},
                 {'id': PARAGRAPH_ITEM, 'type': 'agentMessage',
+                 'phase': 'commentary', 'text': PARAGRAPH_RAW},
+                {'id': MULTIWORD_ITEM, 'type': 'agentMessage',
                  'phase': 'commentary', 'text': FIRST_RAW},
                 {'id': RESPONSE_ITEM, 'type': 'agentMessage',
                  'phase': 'final_answer', 'text': RESPONSE}]}]}
