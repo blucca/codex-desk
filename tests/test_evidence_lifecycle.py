@@ -60,13 +60,15 @@ class EvidenceLifecycleTests(NativeRequestFixture):
         self.assertEqual(self.desk.store.get(self.identifier)['thread_id'], 'native-original')
 
     def test_prepared_queue_reservation_reopen_keeps_exact_original_revision(self):
-        # The retained native prose/code/prose clue finds original coordinates;
-        # only this existing cold journey changes its selected evidence source.
-        raw = ('Your `codex` launcher [automatically adds those overrides]'
+        # The first recalled plain paragraph keeps its LF and exact coordinates
+        # through this existing cold preparation/reservation journey.
+        raw, clue, quote = 'Hello\nWorld', 'Hello World', 'Hello\nWorld'
+        inline = ('Your `codex` launcher [automatically adds those overrides]'
                '(/home/dev-user/code/openai/project/dotslash-gen/bin/codex:1105), '
                'even though you did not specify any.')
-        clue, quote = 'Your codex launcher', 'Your `codex` launcher'
         self.source['turns'][0]['items'][0]['text'] = raw
+        self.source['turns'][0]['items'].append({'id': 'source-inline-clue',
+            'type': 'agentMessage', 'phase': 'final_answer', 'text': inline})
         index = NativeRecallIndex(self.desk.store)
         index.replace_snapshot(self.source)
         before = list(self.desk.store.db.iterdump())
@@ -76,7 +78,13 @@ class EvidenceLifecycleTests(NativeRequestFixture):
         self.assertEqual((found['thread_id'], found['turn_id'], found['item_id'], found['match_text']),
                          ('native-source-A', 'source-turn', 'source-item', quote))
         self.assertEqual(index.search(quote)['total'], 1)
-        self.assertEqual(index.search('codex')['total'], 1)
+        self.assertEqual(index.search('Codex Hello')['total'], 0)
+        # Earlier identifier recall still selects its unchanged, separate item.
+        previous = index.search('Your codex launcher')['results'][0]
+        self.assertEqual((previous['item_id'], previous['match_text']),
+                         ('source-inline-clue', 'Your `codex` launcher'))
+        self.assertEqual(index.search('Your `codex` launcher')['total'], 1)
+        self.assertIn('source-inline-clue', [row['item_id'] for row in index.search('codex')['results']])
         self.assertEqual(list(self.desk.store.db.iterdump()), before)
         self.reference = capture_reference(self.source,
             native_home=self.desk.native_home_namespace(), thread_id='native-source-A',
@@ -86,10 +94,11 @@ class EvidenceLifecycleTests(NativeRequestFixture):
         self.text = append_evidence_block('Existing Plan stays unsent.  保留\n  ', self.block)
         self.payload = self.capture(self.text, 'plan')
         needle = recall.lookup_normalize(clue)
+        self.assertEqual(recall._snippet('Codex\n' + raw, needle, 'agentMessage')[1], quote)
         self.assertEqual(recall._snippet('Codex\n' + raw, needle)[1], '')
         self.assertEqual(recall._snippet('Codex\n' + raw, needle, 'userMessage')[1], '')
         # Unsupported code/bracket contexts keep the delivered literal shields.
-        for shielded in ('```\n' + raw + '\n```', '<div>' + raw + '</div>',
+        for shielded in ('```\n' + inline + '\n```', '<div>' + inline + '</div>',
                          'Your `codex\n` launcher', '[label `codex` tail](https://example.com)',
                          '[ref]: https://example.com "Your `codex` launcher"'):
             self.assertIsNone(recall._code_projection(shielded))

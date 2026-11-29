@@ -372,6 +372,24 @@ def _code_lookup(value):
     return lookup_normalize(projected[0]) if projected is not None else None
 
 
+_PLAIN_PARAGRAPH = re.compile(r'[A-Za-z0-9]+(?: [A-Za-z0-9]+)*(?:\n[A-Za-z0-9]+(?: [A-Za-z0-9]+)*)+\Z')
+
+
+def _paragraph_projection(value):
+    """Plain ASCII paragraph soft LFs only; retain the reader/cache prelude."""
+    prefix = 'Codex\n' if value.startswith('Codex\n') else ''
+    body = value[len(prefix):]
+    if not _PLAIN_PARAGRAPH.fullmatch(body):
+        return None
+    # LF -> space is same-length; original offsets need no deletion deltas.
+    return prefix + body.replace('\n', ' '), [], []
+
+
+def _paragraph_lookup(value):
+    projected = _paragraph_projection(value)
+    return lookup_normalize(projected[0]) if projected is not None else None
+
+
 def _lookup_match(folded, raw, needle, item_type=None):
     literal = f'instr({_lookup_text(folded, needle)},?)>0'
     if '\x1b' in needle:
@@ -382,7 +400,8 @@ def _lookup_match(folded, raw, needle, item_type=None):
         matching += f" OR ({item_type}='agentMessage' AND instr({raw},'**')>0 AND instr(recall_strong_lookup({raw}),?)>0)"
         matching += f" OR ({item_type}='agentMessage' AND instr({raw},'](')>0 AND instr(recall_link_lookup({raw}),?)>0)"
         matching += f" OR ({item_type}='agentMessage' AND instr({raw},char(96))>0 AND instr(recall_code_lookup({raw}),?)>0)"
-        needles += (needle, needle, needle)
+        matching += f" OR ({item_type}='agentMessage' AND instr({raw},char(10))>0 AND instr(recall_paragraph_lookup({raw}),?)>0)"
+        needles += (needle, needle, needle, needle)
     return '(' + matching + ')', needles
 
 
@@ -493,6 +512,7 @@ def initialize(store):
     store.db.create_function('recall_strong_lookup', 1, _strong_lookup, deterministic=True)
     store.db.create_function('recall_link_lookup', 1, _link_lookup, deterministic=True)
     store.db.create_function('recall_code_lookup', 1, _code_lookup, deterministic=True)
+    store.db.create_function('recall_paragraph_lookup', 1, _paragraph_lookup, deterministic=True)
     def recall_cwd(value):
         cache = getattr(store, '_recall_cwds', None)
         if cache is None:
@@ -656,7 +676,8 @@ def _snippet(text, needle, item_type=None):
     if '\x1b' not in needle:
         projections.append(_sgr_projection(text))
         if item_type == 'agentMessage':
-            projections.extend((_strong_projection(text), _link_projection(text), _code_projection(text)))
+            projections.extend((_strong_projection(text), _link_projection(text), _code_projection(text),
+                                _paragraph_projection(text)))
     for projected in projections:
         if projected is None:
             continue
