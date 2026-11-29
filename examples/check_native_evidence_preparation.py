@@ -13,7 +13,7 @@ from codex_desk.followups import edit_followup
 from playwright.async_api import async_playwright
 from native_workbench_fixture import (
     WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER,
-    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, INSTRUCTION_CLUE, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE,
+    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, INSTRUCTION_CLUE, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE, STRONG_CLUE, STRONG_RAW,
 )
 
 
@@ -90,7 +90,7 @@ async def run():
                 ordinary_checkpoint = await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)')
                 assert ordinary_checkpoint is not None
                 await page.locator('#search-saved-content').click()
-                await page.locator('#recall-query').fill(FIND_CLUE)
+                await page.locator('#recall-query').fill(STRONG_CLUE)
                 await page.locator('#recall-query').press('Enter')
                 await page.wait_for_function("$('recall-summary').textContent.includes('not indexed yet')")
                 fixture.fail_history_once = True
@@ -104,7 +104,7 @@ async def run():
                 await page.locator('#search-saved-content').click()
                 await page.wait_for_function("!$('recall-index-error').hidden")
                 assert len(fixture.history_calls) == reads
-                await page.locator('#recall-query').fill(FIND_CLUE)
+                await page.locator('#recall-query').fill(STRONG_CLUE)
                 await page.locator('#recall-query').press('Enter')
                 await page.locator('#recall-index-retry').click()
                 await page.wait_for_function("$('recall-index-error').hidden&&$('recall-results').querySelector('.recall-read')")
@@ -117,7 +117,13 @@ async def run():
                 assert await read.evaluate('node=>node===document.activeElement')
                 await page.keyboard.press('Enter'); await ready(page)
                 assert fixture.prepared() == original_preparation and fixture.requests == []
-                assert await page.locator('#history-reader-find-query').input_value() == RAW_FIND_CLUE.replace('\r\n', '\n')
+                assert await page.locator('#history-reader-find-query').input_value() == STRONG_RAW
+                strong_target = page.locator(f'.history-reader-target[data-item-id="{RESPONSE_ITEM}"]')
+                assert await strong_target.locator('mark').inner_text() == STRONG_RAW
+                await page.locator('#history-reader-find-query').fill(STRONG_CLUE)
+                await page.locator('#history-reader-find-query').press('Enter')
+                await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
+                assert await page.locator(f'.history-reader-item[data-item-id="{RESPONSE_ITEM}"] mark').inner_text() == STRONG_RAW
                 await page.locator('#history-reader-find-query').fill(FIND_CLUE)
                 await page.locator('#history-reader-find-query').press('Enter')
                 await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")

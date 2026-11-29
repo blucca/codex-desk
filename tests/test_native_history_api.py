@@ -149,11 +149,12 @@ class NativeHistoryApiTests(unittest.TestCase):
         self.assertEqual((second['job']['indexed'], second['job']['skipped']), (0, 1))
         self.assertEqual([method for method, _ in self.calls], ['thread/list'])
         meta['updatedAt'] += 1
-        self.histories['stable-id'] = snapshot('stable-id', 'Corrected saved decision', updated=meta['updatedAt'])
+        self.histories['stable-id'] = snapshot('stable-id', 'Corrected **saved** decision', updated=meta['updatedAt'])
         self.assertEqual(self.index([meta])['job']['indexed'], 1)
         self.assertEqual(self.recall(q='Old saved decision')[1]['total'], 0)
         fresh = self.recall(q='Corrected saved decision')[1]
         self.assertEqual(fresh['total'], 1)
+        self.assertEqual(fresh['results'][0]['match_text'], 'Corrected **saved** decision')
         self.assertEqual(self.desk.native_index.stats()['indexed_items'], 1)
         self.assertEqual(self.desk.store.sessions(), [])
         cold = Desk('never-executed', self.root / 'home', self.root / 'state')

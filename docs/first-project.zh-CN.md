@@ -133,7 +133,7 @@ Desk 示例从忘记标题、只记得输出标签开始：明确索引多个历
 
 **Save draft locally** 只保存草稿；**Save draft and open** 在保存成功后打开该会话，并显示刚审核的原文及 Work／Plan 模式，随后才由你决定是否运行。保存期间有更新的编辑、切换阅读或冲突时，会保留编辑而不继续打开。打开失败后可用 **Open conversation** 重试已保存的草稿，或继续本地检查。
 
-已有任务打开时，**Recent work** 提供只读历史入口；**Return to selected work** 返回原任务，保留当前 Plan、草稿和后续任务。
+已有任务打开时，**Recent work** 提供只读历史入口；**Return to selected task** 返回原任务，保留当前 Plan、草稿和后续任务。
 
 ## 6. 分享结果或求助
 

@@ -63,12 +63,169 @@ def _sgr_lookup(value):
     return lookup_normalize(projected[0]) if projected is not None else None
 
 
-def _lookup_match(folded, raw, needle):
+_STRONG_PAIR = re.compile(r'(?<![\\*])\*\*([^*`<>\\\r\n]+?)\*\*(?!\*)')
+_CONTAINER = re.compile(r'^ {0,3}(?:>[ \t]?|(?:[-+*]|[0-9]+[.)])[ \t])')
+_FENCE = re.compile(r'^[ \t]*(`{3,}|~{3,})([^\r\n]*)')
+_HTML = re.compile(r'<!--|<!|<\?|</?[A-Za-z][\w:-]*(?=[\s/>])')
+_VOID_TAGS = frozenset(('area', 'base', 'br', 'col', 'embed', 'hr', 'img',
+    'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'))
+
+
+def _strong_projection(value):
+    """Only standalone simple **strong**; code and raw HTML stay literal."""
+    if '**' not in value:
+        return None
+    blocked, fence, base = [], None, 0
+    for source_line in re.finditer(r'[^\n]*(?:\n|$)', value):
+        line = source_line[0]
+        if not line:
+            continue
+        body = line
+        while match := _CONTAINER.match(body):
+            body = body[match.end():]
+        token = _FENCE.match(body)
+        if fence is not None:
+            blocked.append((base, base + len(line)))
+            if (token and token[1][0] == fence[0] and len(token[1]) >= len(fence)
+                    and not token[2].strip()):
+                fence = None
+        elif token:
+            blocked.append((base, base + len(line)))
+            fence = token[1]
+        else:
+            indent = 0
+            for char in body:
+                if char == ' ':
+                    indent += 1
+                elif char == '\t':
+                    indent += 4 - indent % 4
+                else:
+                    break
+            if indent >= 4:
+                blocked.append((base, base + len(line)))
+        base += len(line)
+    starts = [span[0] for span in blocked]
+    def inside(position):
+        at = bisect_right(starts, position) - 1
+        return at >= 0 and position < blocked[at][1]
+    # Exact-length backtick pairs may span lines. Unclosed runs shield their
+    # remaining line conservatively, without changing literal lookup.
+    ticks = [token for token in re.finditer(r'`+', value) if not inside(token.start())]
+    following, latest = {}, {}
+    for index in range(len(ticks) - 1, -1, -1):
+        size = len(ticks[index][0])
+        if size in latest:
+            following[index] = latest[size]
+        latest[size] = index
+    index = 0
+    while index < len(ticks):
+        token = ticks[index]
+        if index in following:
+            end = following[index]
+            blocked.append((token.start(), ticks[end].end()))
+            index = end + 1
+        else:
+            end = value.find('\n', token.end())
+            blocked.append((token.start(), len(value) if end < 0 else end))
+            index += 1
+    blocked.sort()
+    def merge(spans):
+        merged = []
+        for left, right in sorted(spans):
+            if merged and left <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
+            else:
+                merged.append((left, right))
+        return merged
+    blocked = merge(blocked)
+    starts = [span[0] for span in blocked]
+    # Raw elements, comments and declarations are shielded through their
+    # matching close. An unfinished raw element keeps the rest literal.
+    html_until, html = 0, []
+    for token in _HTML.finditer(value):
+        if token.start() < html_until or inside(token.start()):
+            continue
+        marker = token[0]
+        if marker == '<!--':
+            close = value.find('-->', token.end())
+            end = len(value) if close < 0 else close + 3
+        else:
+            end, quote = token.end(), None
+            while end < len(value):
+                char = value[end]
+                if quote:
+                    if char == quote:
+                        quote = None
+                elif char in ('"', "'"):
+                    quote = char
+                elif char == '>':
+                    end += 1
+                    break
+                end += 1
+            if marker.startswith('<') and marker[1:2].isalpha():
+                name = marker[1:].casefold()
+                if name not in _VOID_TAGS and value[end - 2:end] != '/>':
+                    depth, close = 1, re.compile(r'</?' + re.escape(name) + r'(?=[\s/>])[^>]*>', re.I)
+                    for tag in close.finditer(value, end):
+                        depth += -1 if tag[0].startswith('</') else 0 if tag[0].endswith('/>') else 1
+                        if depth == 0:
+                            end = tag.end()
+                            break
+                    else:
+                        end = len(value)
+        prefix = value[value.rfind('\n', 0, token.start()) + 1:token.start()]
+        while container := _CONTAINER.match(prefix):
+            prefix = prefix[container.end():]
+        if not prefix.strip():
+            # At block start even <hr> / <div/> keeps following source HTML
+            # until a blank line. Conservatively preserve the whole block.
+            blank = re.search(r'\n[ \t\r]*\n', value[token.start():])
+            end = max(end, token.start() + blank.end() if blank else len(value))
+        html.append((token.start(), end))
+        html_until = end
+    blocked = merge([*blocked, *html])
+    starts = [span[0] for span in blocked]
+    deletions = []
+    word = lambda char: char.isalnum() or char == '_'
+    for token in _STRONG_PAIR.finditer(value):
+        left, right, payload = token.start(), token.end(), token[1]
+        if (inside(left) or payload.strip() != payload
+                or (left and word(value[left - 1]))
+                or (right < len(value) and word(value[right]))):
+            continue
+        deletions.extend(((left, left + 2), (right - 2, right)))
+    if not deletions:
+        return None
+    # Compose already-supported SGR removal on original coordinates, then fold.
+    deletions.extend((token.start(), token.end()) for token in _SGR.finditer(value))
+    parts, positions, removed, start, size, total = [], [], [], 0, 0, 0
+    for begin, end in merge(deletions):
+        part = value[start:begin]
+        parts.append(part)
+        size += len(part)
+        total += end - begin
+        positions.append(size)
+        removed.append(total)
+        start = end
+    parts.append(value[start:])
+    return ''.join(parts), positions, removed
+
+
+def _strong_lookup(value):
+    projected = _strong_projection(value)
+    return lookup_normalize(projected[0]) if projected is not None else None
+
+
+def _lookup_match(folded, raw, needle, item_type=None):
     literal = f'instr({_lookup_text(folded, needle)},?)>0'
     if '\x1b' in needle:
         return literal, (needle,)
-    return ('(' + literal + f' OR (instr({raw},char(27))>0 '
-            + f'AND instr(recall_sgr_lookup({raw}),?)>0))', (needle, needle))
+    matching = literal + f' OR (instr({raw},char(27))>0 AND instr(recall_sgr_lookup({raw}),?)>0)'
+    needles = (needle, needle)
+    if item_type is not None:
+        matching += f" OR ({item_type}='agentMessage' AND instr({raw},'**')>0 AND instr(recall_strong_lookup({raw}),?)>0)"
+        needles += (needle,)
+    return '(' + matching + ')', needles
 
 
 def canonical_cwd(value):
@@ -175,6 +332,7 @@ def record_event(store, session, event, seq, fallback=None):
 def initialize(store):
     store.db.create_function('recall_normalize', 1, normalize, deterministic=True)
     store.db.create_function('recall_sgr_lookup', 1, _sgr_lookup, deterministic=True)
+    store.db.create_function('recall_strong_lookup', 1, _strong_lookup, deterministic=True)
     def recall_cwd(value):
         cache = getattr(store, '_recall_cwds', None)
         if cache is None:
@@ -329,13 +487,19 @@ def _snippet_span(text, needle):
     return left, right
 
 
-def _snippet(text, needle):
+def _snippet(text, needle, item_type=None):
     hits = []
     literal = _snippet_span(text, needle)
     if literal is not None:
         hits.append(literal)
-    projected = _sgr_projection(text) if '\x1b' not in needle else None
-    if projected is not None:
+    projections = []
+    if '\x1b' not in needle:
+        projections.append(_sgr_projection(text))
+        if item_type == 'agentMessage':
+            projections.append(_strong_projection(text))
+    for projected in projections:
+        if projected is None:
+            continue
         plain, positions, removed = projected
         span = _snippet_span(plain, needle)
         if span is not None:
@@ -390,7 +554,7 @@ def _desk_query(store, scoped, include_archived, needle):
     """The filtered Desk corpus, shared by standalone and mixed-source pages."""
     tables = {row[0] for row in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     activity = """SELECT session_id,'activity' kind,turn_id,item_id,NULL followup_id,
-        visible_text text,normalized_text folded,updated,NULL token,NULL status,NULL mode FROM recall_items"""
+        visible_text text,normalized_text folded,updated,NULL token,NULL status,NULL mode,item_type FROM recall_items"""
     if 'native_recall_items' in tables:
         # A scan can finish an item previously copied while it was running.
         # Reply text grows by prefix; command/tool/Plan completion also changes
@@ -401,7 +565,7 @@ def _desk_query(store, scoped, include_archived, needle):
         activity = """SELECT i.session_id,'activity' kind,i.turn_id,i.item_id,NULL followup_id,
             coalesce(n.visible_text,i.visible_text) text,
             coalesce(n.normalized_text,i.normalized_text) folded,
-            coalesce(max(n.updated,i.updated),i.updated) updated,NULL token,NULL status,NULL mode
+            coalesce(max(n.updated,i.updated),i.updated) updated,NULL token,NULL status,NULL mode,i.item_type
             FROM recall_items i JOIN sessions b ON b.id=i.session_id
             LEFT JOIN native_recall_items n ON n.thread_id=b.thread_id
             AND n.turn_id=i.turn_id AND n.item_id=i.item_id AND n.item_type=i.item_type
@@ -413,16 +577,16 @@ def _desk_query(store, scoped, include_archived, needle):
                         AND max(n.updated,c.indexed_at)>=i.updated)))"""
     parts = [activity]
     if 'drafts' in tables:
-        parts.append("""SELECT session_id,'draft',NULL,NULL,NULL,text,recall_normalize(text),NULL,NULL,NULL,NULL
+        parts.append("""SELECT session_id,'draft',NULL,NULL,NULL,text,recall_normalize(text),NULL,NULL,NULL,NULL,NULL
             FROM drafts WHERE revision>0 AND trim(text)<>''""")
     if 'followups' in tables:
-        parts.append("""SELECT session_id,'followup',NULL,NULL,id,text,recall_normalize(text),NULL,NULL,NULL,NULL
+        parts.append("""SELECT session_id,'followup',NULL,NULL,id,text,recall_normalize(text),NULL,NULL,NULL,NULL,NULL
             FROM followups""")
     corpus_options = ()
     if 'events' in tables:
         requests, corpus_options = unresolved_request_query(scoped, include_archived)
         parts.append("""SELECT session_id,'turn_request',NULL,NULL,NULL,text,
-            recall_normalize(text),NULL,token,status,mode FROM (""" + requests + ')')
+            recall_normalize(text),NULL,token,status,mode,NULL FROM (""" + requests + ')')
     scope = "s.id<>'native-catalog' AND (? OR s.archived=0) AND (? IS NULL OR recall_cwd(s.cwd)=?)"
     scope_options = (int(include_archived), scoped, scoped)
     options = (*corpus_options, *scope_options)
@@ -431,13 +595,13 @@ def _desk_query(store, scoped, include_archived, needle):
     counts = {kind: count for kind, count in store.db.execute(
         'SELECT kind,count(*) ' + joined + ' GROUP BY kind', options)}
     sessions = store.db.execute('SELECT count(*) FROM sessions s WHERE ' + scope, scope_options).fetchone()[0]
-    matching, needles = _lookup_match('r.folded', 'r.text', needle)
+    matching, needles = _lookup_match('r.folded', 'r.text', needle, 'r.item_type')
     total = store.db.execute('SELECT count(*) ' + joined + ' AND ' + matching,
                              (*options, *needles)).fetchone()[0]
     sql = '''SELECT s.id session_id,s.name name,recall_cwd(s.cwd) cwd,s.profile profile,
         s.archived archived,r.kind kind,s.thread_id thread_id,r.turn_id turn_id,
         r.item_id item_id,r.followup_id followup_id,r.text text,
-        coalesce(r.updated,s.updated,0) updated,NULL item_type,NULL provider,
+        coalesce(r.updated,s.updated,0) updated,r.item_type item_type,NULL provider,
         0 source,s.id sort_id,0 position,r.token token,r.status request_status,r.mode request_mode ''' + joined + ' AND ' + matching
     coverage = {'text': 'Cached evidence from imported/opened Desk sessions and saved drafts/follow-ups; '
                 'not whole native history. Visible activity is cached up to 200,000 characters per item.',
@@ -456,7 +620,7 @@ PAGE_ORDER = ' ORDER BY updated DESC,source,sort_id,kind,position,turn_id,item_i
 def _search_result(row, needle, *, combined=False):
     (session, name, project, profile, archived, kind, thread, turn, item,
      followup, text, updated, item_type, provider, *_) = row
-    snippet, match = _snippet(text, needle)
+    snippet, match = _snippet(text, needle, item_type)
     if kind == 'native-activity':
         result = {'kind': kind, 'thread_id': thread, 'cwd': project, 'title': name,
                   'provider': provider, 'turn_id': turn, 'item_id': item,
