@@ -71,10 +71,18 @@ _VOID_TAGS = frozenset(('area', 'base', 'br', 'col', 'embed', 'hr', 'img',
     'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'))
 
 
-def _strong_projection(value):
-    """Only standalone simple **strong**; code and raw HTML stay literal."""
-    if '**' not in value:
-        return None
+def _merge_spans(spans):
+    merged = []
+    for left, right in sorted(spans):
+        if merged and left <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
+        else:
+            merged.append((left, right))
+    return merged
+
+
+def _protected_markup(value):
+    """Reuse the existing code/raw-HTML shields for selected inline lookup."""
     blocked, fence, base = [], None, 0
     for source_line in re.finditer(r'[^\n]*(?:\n|$)', value):
         line = source_line[0]
@@ -129,15 +137,7 @@ def _strong_projection(value):
             blocked.append((token.start(), len(value) if end < 0 else end))
             index += 1
     blocked.sort()
-    def merge(spans):
-        merged = []
-        for left, right in sorted(spans):
-            if merged and left <= merged[-1][1]:
-                merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
-            else:
-                merged.append((left, right))
-        return merged
-    blocked = merge(blocked)
+    blocked = _merge_spans(blocked)
     starts = [span[0] for span in blocked]
     # Raw elements, comments and declarations are shielded through their
     # matching close. An unfinished raw element keeps the rest literal.
@@ -183,8 +183,16 @@ def _strong_projection(value):
             end = max(end, token.start() + blank.end() if blank else len(value))
         html.append((token.start(), end))
         html_until = end
-    blocked = merge([*blocked, *html])
+    blocked = _merge_spans([*blocked, *html])
     starts = [span[0] for span in blocked]
+    return blocked
+
+
+def _strong_deletions(value, blocked):
+    starts = [span[0] for span in blocked]
+    def inside(position):
+        at = bisect_right(starts, position) - 1
+        return at >= 0 and position < blocked[at][1]
     deletions = []
     word = lambda char: char.isalnum() or char == '_'
     for token in _STRONG_PAIR.finditer(value):
@@ -194,12 +202,97 @@ def _strong_projection(value):
                 or (right < len(value) and word(value[right]))):
             continue
         deletions.extend(((left, left + 2), (right - 2, right)))
+    return deletions
+
+
+# Only plain, nonempty labels and simple HTTPS destinations already rendered
+# as anchors. Bounds are syntax-local; existing item/query bounds are unchanged.
+_SIMPLE_LINK = re.compile(
+    r'\[([^\[\]\\`*_~<>&\x00-\x1f\x7f-\x9f\ufeff]{1,512})\]\('
+    r'([Hh][Tt][Tt][Pp][Ss]://([A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?'
+    r'(?:[/?#][^\s\\()\[\]<>`"\'\x00-\x1f\x7f-\x9f\ufeff]{0,2048})?)\)')
+_HOST_LABEL = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z')
+
+
+def _balanced_inline_end(value, start, opening, closing):
+    depth, at = 1, start + 1
+    while at < len(value) and value[at] != '\n':
+        char = value[at]
+        if char == '\\':
+            at += 2
+            continue
+        if char == opening:
+            depth += 1
+        elif char == closing:
+            depth -= 1
+            if depth == 0:
+                return at + 1
+        at += 1
+    return None
+
+
+def _link_candidates(value, blocked):
+    # Consume broad bracket groups before admission. Unsupported outer/image
+    # labels never expose an inner-looking link to this narrow projection.
+    scanner_blocks = _merge_spans([*blocked, *((token.start(), token.end()) for token in _SGR.finditer(value))])
+    starts, cursor = [span[0] for span in scanner_blocks], 0
+    while (left := value.find('[', cursor)) >= 0:
+        at = bisect_right(starts, left) - 1
+        if at >= 0 and left < scanner_blocks[at][1]:
+            cursor = scanner_blocks[at][1]
+            continue
+        label_end = _balanced_inline_end(value, left, '[', ']')
+        right = (_balanced_inline_end(value, label_end, '(', ')')
+                 if label_end is not None and value[label_end:label_end + 1] == '(' else label_end)
+        if right is None:
+            newline = value.find('\n', left)
+            cursor = len(value) if newline < 0 else newline + 1
+            continue
+        cursor = right
+        if label_end is not None and right != label_end:
+            yield left, right
+
+
+def _link_deletions(value, blocked):
+    deletions = []
+    starts = [span[0] for span in blocked]
+    for left, right in _link_candidates(value, blocked):
+        if left and value[left - 1] in '\\![':
+            continue
+        token = _SIMPLE_LINK.fullmatch(value[left:right])
+        if token is None:
+            continue
+        label, destination, host, port = token.groups()
+        at = bisect_left(starts, right) - 1
+        if (at >= 0 and blocked[at][1] > left or label.strip() != label
+                or len(destination) > 2048 or host.endswith('.')
+                or not re.match(r'[A-Za-z]', host.split('.')[-1])
+                or any(not _HOST_LABEL.fullmatch(part) for part in host.split('.'))
+                or port is not None and int(port) > 65535):
+            continue
+        label_end = left + 1 + len(label)
+        deletions.extend(((left, left + 1), (label_end, right)))
+    return deletions
+
+
+def _inline_projection(value, *, links=False):
+    if links:
+        if '](' not in value:
+            return None
+    elif '**' not in value:
+        return None
+    blocked = _protected_markup(value)
+    deletions = _link_deletions(value, blocked) if links else []
+    if links and not deletions:
+        return None
+    # Keep the independent existing strong view as well as this composed view.
+    deletions.extend(_strong_deletions(value, blocked))
     if not deletions:
         return None
     # Compose already-supported SGR removal on original coordinates, then fold.
     deletions.extend((token.start(), token.end()) for token in _SGR.finditer(value))
     parts, positions, removed, start, size, total = [], [], [], 0, 0, 0
-    for begin, end in merge(deletions):
+    for begin, end in _merge_spans(deletions):
         part = value[start:begin]
         parts.append(part)
         size += len(part)
@@ -211,8 +304,22 @@ def _strong_projection(value):
     return ''.join(parts), positions, removed
 
 
+def _strong_projection(value):
+    return _inline_projection(value)
+
+
+def _link_projection(value):
+    """Simple HTTPS labels plus existing strong/SGR, in original coordinates."""
+    return _inline_projection(value, links=True)
+
+
 def _strong_lookup(value):
     projected = _strong_projection(value)
+    return lookup_normalize(projected[0]) if projected is not None else None
+
+
+def _link_lookup(value):
+    projected = _link_projection(value)
     return lookup_normalize(projected[0]) if projected is not None else None
 
 
@@ -224,7 +331,8 @@ def _lookup_match(folded, raw, needle, item_type=None):
     needles = (needle, needle)
     if item_type is not None:
         matching += f" OR ({item_type}='agentMessage' AND instr({raw},'**')>0 AND instr(recall_strong_lookup({raw}),?)>0)"
-        needles += (needle,)
+        matching += f" OR ({item_type}='agentMessage' AND instr({raw},'](')>0 AND instr(recall_link_lookup({raw}),?)>0)"
+        needles += (needle, needle)
     return '(' + matching + ')', needles
 
 
@@ -333,6 +441,7 @@ def initialize(store):
     store.db.create_function('recall_normalize', 1, normalize, deterministic=True)
     store.db.create_function('recall_sgr_lookup', 1, _sgr_lookup, deterministic=True)
     store.db.create_function('recall_strong_lookup', 1, _strong_lookup, deterministic=True)
+    store.db.create_function('recall_link_lookup', 1, _link_lookup, deterministic=True)
     def recall_cwd(value):
         cache = getattr(store, '_recall_cwds', None)
         if cache is None:
@@ -496,7 +605,7 @@ def _snippet(text, needle, item_type=None):
     if '\x1b' not in needle:
         projections.append(_sgr_projection(text))
         if item_type == 'agentMessage':
-            projections.append(_strong_projection(text))
+            projections.extend((_strong_projection(text), _link_projection(text)))
     for projected in projections:
         if projected is None:
             continue

@@ -3,7 +3,7 @@ import time
 
 from .recall import (MAX_ITEM_CHARS, VISIBLE_TYPES, PAGE_ORDER, _desk_query,
                      _item_text, _search_result, _timestamp, _validate_page,
-                     _query_cwds, _read_snapshot, canonical_cwd, normalize, TOOL_PROJECTION, lookup_normalize, _lookup_match, _sgr_lookup, _strong_lookup)
+                     _query_cwds, _read_snapshot, canonical_cwd, normalize, TOOL_PROJECTION, lookup_normalize, _lookup_match, _sgr_lookup, _strong_lookup, _link_lookup)
 
 
 MAX_THREAD_CHARS = 2_000_000
@@ -93,6 +93,7 @@ class NativeRecallIndex:
     def ensure_schema(self):
         self.store.db.create_function('recall_sgr_lookup', 1, _sgr_lookup, deterministic=True)
         self.store.db.create_function('recall_strong_lookup', 1, _strong_lookup, deterministic=True)
+        self.store.db.create_function('recall_link_lookup', 1, _link_lookup, deterministic=True)
         with self.store.lock, self.store.db:
             self.store.db.execute('''CREATE TABLE IF NOT EXISTS native_recall_threads(
                 thread_id TEXT PRIMARY KEY NOT NULL, cwd TEXT, title TEXT NOT NULL,
