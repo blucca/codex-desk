@@ -27,8 +27,9 @@ instructions remain in place.
 The review shows B's current unsent draft beside A's exact excerpt and captured
 source identity. Check the thread, turn, item, source kind, reported phase/status
 and project folder. Command evidence also shows supplied command/exit facts.
-Add a **Separate next-step note** if needed; the note stays separate from the
-original quote.
+A supplied command working directory fills the editable **Separate next-step note**
+with a JSON-quoted context line. Review or edit that line and add your next-step
+instructions as needed. The note stays separate from the original quote.
 
 Choose **Append to draft**. B keeps its existing text and Work/Plan mode, followed
 by the reviewed note and evidence block. The normal local draft save owns the
@@ -69,10 +70,15 @@ The block retains the status you originally reviewed; the fresh reader shows the
 current native item. Reopening and Refresh preserve the same output occurrence.
 
 The original item shows **Command working directory** separately from the
-conversation's **Project folder**. **Copy source reference** includes both.
-**Copy excerpt with source** places the JSON-quoted command directory on an ordinary
-line above the unchanged evidence block. Paste both into an unsent draft to keep
-that context on cold return; the block's project folder and exact quote stay unchanged.
+conversation's **Project folder**. **Review evidence for task** puts the supplied
+command directory into the editable next-step note; **Append to draft** saves it
+before the evidence block. That ordinary context stays with your draft through
+restart and exact-source return. The block keeps the conversation's project folder
+and the original output quote and coordinates.
+
+**Copy source reference** includes both folders. **Copy excerpt with source** also
+places the JSON-quoted command directory on an ordinary line above the unchanged
+evidence block, ready to paste into an unsent draft.
 
 Header or header-plus-output selections, and existing `history-reader-text/v1`
 blocks, keep their original literal full-item spans. If the quoted output changes

@@ -98,6 +98,32 @@ async def run():
                 assert command_reference['projection'] == COMMAND_OUTPUT_PROJECTION
                 assert fixture.prepared() == original_preparation and not fixture.requests
                 assert len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
+                # Review this loaded command's editable context before one local append.
+                await backward_quote(page, command, CWD_QUOTE)
+                await command.locator('.history-reader-review-evidence').click()
+                await page.wait_for_function("DeskEvidencePreparation.state()?.status==='review'")
+                note = page.locator('#evidence-preparation-note')
+                assert await note.input_value() == command_context and await note.is_editable()
+                reviewed_command = await page.evaluate('DeskEvidencePreparation.state().reference')
+                assert reviewed_command == command_reference
+                command_note = command_context+'\nCheck this build result before changing the next task.'
+                await note.fill(command_note)
+                assert await page.evaluate('DeskEvidencePreparation.state().note') == command_note
+                before_command_append = original_preparation
+                boundary = len(fixture.http)
+                await page.locator('#evidence-preparation-append').click()
+                await page.wait_for_function("!$('evidence-preparation').open")
+                original_preparation = fixture.prepared()
+                command_saved, = parse_evidence_blocks(original_preparation['draft']['text'])
+                assert command_saved['reference'] == command_reference
+                expected_command_draft = (before_command_append['draft']['text']+'\n\nNext-step note:\n'
+                                          +command_note+'\n\n'+format_evidence_block(command_reference))
+                assert original_preparation['draft']['text'] == expected_command_draft
+                assert original_preparation['draft']['mode'] == 'plan'
+                assert original_preparation['draft']['revision'] == before_command_append['draft']['revision']+1
+                assert original_preparation['queue'] == before_command_append['queue'] and original_preparation['other'] == before_command_append['other']
+                assert [path for method, path in fixture.http[boundary:] if method == 'POST'] == ['/api/draft']
+                assert not fixture.requests
                 await page.locator('#history-reader-find-query').fill(QUOTE)
                 await page.locator('#history-reader-find-query').press('Enter')
                 await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
@@ -162,15 +188,6 @@ async def run():
                                   'command_body_unchanged': True, 'root_kept': True,
                                   'preparation_unchanged': True, 'native_sends': 0,
                                   'review_requests': len(review_posts), 'cancelled': True}
-                # Paste the portable context and unchanged block as ordinary unsent text.
-                pasted = original_preparation['draft']['text']+'\n\n'+command_artifact
-                before_paste = original_preparation
-                await page.locator('#prompt').fill(pasted)
-                await page.wait_for_function("$('draft-status').textContent.startsWith('Draft saved locally.')")
-                original_preparation = fixture.prepared()
-                assert original_preparation['draft']['text'] == pasted and original_preparation['draft']['mode'] == 'plan'
-                assert original_preparation['queue'] == before_paste['queue'] and original_preparation['other'] == before_paste['other']
-                assert not fixture.requests
                 await page.locator('#search-saved-content').click()
                 await page.locator('#recall-query').fill(FIRST_CLUE)
                 await page.locator('#recall-query').press('Enter')
@@ -316,7 +333,7 @@ async def run():
                 assert not [c for c in fixture.history_calls[reads:] if c['method'] == 'thread/read']
                 assert fixture.desk.store.db.total_changes == changes
                 assert await page.locator('#prompt').input_value() == saved['draft']['text']
-                assert command_context+'\n\n'+format_evidence_block(command_reference) in saved['draft']['text']
+                assert command_note+'\n\n'+format_evidence_block(command_reference) in saved['draft']['text']
                 await page.locator('#draft-evidence > summary').click()
                 references = page.locator('#draft-evidence-list button')
                 assert await references.count() == 2
@@ -382,12 +399,16 @@ async def run():
                 assert fixture.prepared() == live_preparation and len(fixture.requests) == 1 and len(fixture.history_calls) == live_reads
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return; retain supplied build cwd as separate portable context through manual paste and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again; review the original’s late build command with separate supplied cwd and unchanged body/root, then cancel back to B’s unsent preparation without a native send',
+                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return; copy supplied build cwd as separate portable context and retain its editable reviewed note through one programmatic append and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again; review the original’s late build command with separate supplied cwd and unchanged body/root, then cancel back to B’s unsent preparation without a native send',
                           'first_clue': FIRST_CLUE, 'first_source_text': FIRST_RAW, 'first_source_quote': FIRST_QUOTE, 'saved_reference': reference,
                           'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True},
                           'command_cwd_artifact': {'source_folder': source_directory, 'command_folder': command_directory,
                                                    'context': command_context, 'reference': command_reference,
-                                                   'canonical_block_retained': True, 'manual_paste_cold_return': True},
+                                                   'canonical_block_retained': True},
+                          'command_cwd_append': {'source_folder': source_directory, 'command_folder': command_directory,
+                                                 'context': command_context, 'note': command_note, 'reference': command_reference,
+                                                 'destination_session': fixture.identifier, 'mode': 'plan', 'seeded_note_editable': True,
+                                                 'append_draft_saves': 1, 'programmatic_append_cold_return': True},
                           'bound_activity_return': bound_return, 'ordinary_handoff_review': handoff_review}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
