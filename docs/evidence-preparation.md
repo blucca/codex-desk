@@ -115,7 +115,8 @@ original** is the separate action that reads the native source again.
 ## Jump to a remembered user instruction
 
 Within task context, enter a phrase in **Jump to supplied user instruction** and
-choose **Find instructions**. The search uses all addressable user-message items
+choose **Find instructions**, or press Enter. Paste adjacent instruction lines as one
+literal clue; Shift+Enter adds a line. The search uses all addressable user-message items
 in the already-loaded original, with literal punctuation and NFKC/casefold Unicode
 matching. Assistant replies, tool output and the reader’s role labels are excluded.
 

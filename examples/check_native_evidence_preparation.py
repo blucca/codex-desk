@@ -13,7 +13,7 @@ from codex_desk.followups import edit_followup
 from playwright.async_api import async_playwright
 from native_workbench_fixture import (
     WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER,
-    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE,
+    INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, INSTRUCTION_CLUE, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE,
 )
 
 
@@ -130,9 +130,23 @@ async def run():
                 await page.locator(f'.history-reader-item[data-item-id="{ITEM}"] .history-reader-task-open').click()
                 task = page.locator('.history-reader-task-context')
                 assert f'Turn {TURN}' in await task.inner_text()
+                # An adjacent-line user clue identifies this same task before its own response.
+                query = page.locator('#history-reader-instruction-query')
+                first, second = INSTRUCTION_CLUE.split('\n')
+                await query.fill(first); await query.press('Shift+Enter')
+                await query.type(second)
+                assert await query.input_value() == INSTRUCTION_CLUE
+                await query.dispatch_event('keydown', {'key': 'Enter', 'isComposing': True})
+                assert not await page.locator('.history-reader-instruction-match-status').count()
+                await query.press('Enter')
+                match = page.locator('.history-reader-instruction-match')
+                assert await match.count() == 1
+                assert json.loads(await match.get_attribute('data-instruction-match')) == [SOURCE, TURN, INSTRUCTION_ITEM]
+                await match.get_by_role('button', name='Read task for this instruction', exact=True).click()
                 await task.get_by_role('button', name='Read full instruction', exact=True).click()
                 instruction = page.locator(f'.history-reader-target[data-item-id="{INSTRUCTION_ITEM}"]')
                 assert await instruction.locator('.history-reader-text').inner_text() == 'User\n'+INSTRUCTION
+                assert await instruction.locator('mark').inner_text() == INSTRUCTION_CLUE
                 await page.locator('#history-reader-task-return').click()
                 await task.get_by_role('button', name='Read this task response', exact=True).click()
                 response = page.locator(f'.history-reader-target[data-item-id="{RESPONSE_ITEM}"]')

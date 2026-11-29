@@ -15,7 +15,8 @@ from codex_desk.followups import add_followup, followup_snapshot
 ACCESS = 'local-workbench-fixture'
 SOURCE, TURN, ITEM = 'source-A', 'source-turn', 'source-command'
 INSTRUCTION_ITEM, RESPONSE_ITEM = 'source-instruction', 'source-response'
-INSTRUCTION = 'Inspect the checkout retry limit before repeating the failing check.'
+INSTRUCTION_CLUE = 'HTTP status: 400\nExpected attempts: 1'
+INSTRUCTION = 'Inspect the checkout retry limit before repeating the failing check.\n'+INSTRUCTION_CLUE
 RESPONSE = 'Keep the configured two-attempt limit; inspect the original supplied tool result before changing the check.'
 QUOTE = 'Retry budget: 2 attempts. Café🙂 remains exact.'
 DRAFT = 'Keep B as an unsent Plan while checking the original.'
