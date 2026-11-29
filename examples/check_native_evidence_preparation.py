@@ -17,6 +17,7 @@ from native_workbench_fixture import (
     PARAGRAPH_ITEM, PARAGRAPH_CLUE, PARAGRAPH_RAW,
     MULTIWORD_ITEM, FIRST_CLUE, FIRST_RAW, FIRST_QUOTE,
     CONTINUED_TURN, CONTINUED_INSTRUCTION_ITEM, CONTINUED_RESPONSE_ITEM, CONTINUED_RESPONSE,
+    LINKED_ITEM, LINKED_THREAD,
 )
 
 
@@ -417,6 +418,8 @@ async def run():
                 await page.locator('#history-reader-back').click(); await frames(page)
                 assert await control.evaluate('n=>n===document.activeElement')
                 assert fixture.prepared() == expected and len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
+                # The same next Run supplies one explicit linked-agent original, not a replay-inferred link.
+                fixture.add_linked_original()
                 # Completed native admission with a lost local reply must not consume newer typing or run twice.
                 fixture.hold_reply = fixture.drop_reply = True; fixture.reply_release.clear()
                 await page.locator('#send').click()
@@ -430,6 +433,66 @@ async def run():
                 await page.wait_for_function('id=>!submitting.has(id)', arg=fixture.identifier)
                 assert len(fixture.requests) == 1 and fixture.requests[0]['params']['input'][0]['text'] == saved['draft']['text']
                 assert [block['reference'] for block in parse_evidence_blocks(fixture.requests[0]['params']['input'][0]['text'])] == [command_reference, reference]
+                # A pending linked read yields to keyboard-opened Prepared work and C's local editor.
+                linked = page.locator(f'#activity .linked-agent-original[data-child-thread="{LINKED_THREAD}"]')
+                await linked.wait_for(state='attached')
+                group = linked.locator('xpath=ancestor::details[contains(@class,"activity-collaboration")]')
+                if await group.count() and not await group.evaluate('n=>n.open'):
+                    await group.locator(':scope > summary').click()
+                await linked.wait_for(state='visible')
+                before_linked = fixture.prepared(); changes = fixture.desk.store.db.total_changes
+                linked_reads = len(fixture.history_calls); linked_boundary = len(fixture.http)
+                fixture.linked_reply_entered.clear(); fixture.linked_reply_release.clear()
+                fixture.hold_next_linked_read = True
+                await linked.focus(); await page.keyboard.press('Enter')
+                assert await asyncio.to_thread(fixture.linked_reply_entered.wait, 10)
+                assert await page.evaluate('DeskLinkedAgentView.state().reading.pending')
+                parent_intent = await page.evaluate('DeskSessionReading.intent()')
+                async def tab_to(control):
+                    for _ in range(80):
+                        if await control.evaluate('n=>n===document.activeElement'): return
+                        await page.keyboard.press('Tab')
+                    raise AssertionError('Tab did not reach '+str(control))
+                await tab_to(page.locator('#show-preparation'))
+                await page.keyboard.press('Enter')
+                await page.wait_for_function("$('preparation').open&&$('preparation-list').querySelector('[data-control=review]')")
+                other_review = page.locator(f'#preparation-list button[data-session="{fixture.other}"][data-control="review"]')
+                await tab_to(other_review)
+                await page.keyboard.press('Enter')
+                other_text = page.locator('#preparation-text')
+                await page.wait_for_function("expected=>$('preparation-text').value===expected", arg=before_linked['other']['text'])
+                await tab_to(other_text)
+                await page.keyboard.press('Control+a'); await frames(page)
+                assert await page.evaluate('DeskSessionReading.intent()') == parent_intent
+                prepared_view = """() => ({open:$('preparation').open,reader:$('history-reader').open,
+                    selected,generation,focus:document.activeElement.id,text:$('preparation-text').value,mode:$('preparation-mode').value,
+                    binding:$('preparation-editor-binding').textContent,start:$('preparation-text').selectionStart,
+                    end:$('preparation-text').selectionEnd,direction:$('preparation-text').selectionDirection,
+                    editorScroll:$('preparation-text').scrollTop,modalScroll:$('preparation').scrollTop,intent:DeskSessionReading.intent()})"""
+                chosen_preparation = await page.evaluate(prepared_view)
+                assert chosen_preparation['selected'] == fixture.identifier and chosen_preparation['focus'] == 'preparation-text'
+                assert chosen_preparation['text'] == before_linked['other']['text'] and chosen_preparation['mode'] == 'plan'
+                assert chosen_preparation['start'] == 0 and chosen_preparation['end'] == len(before_linked['other']['text'])
+                async with page.expect_request_finished(predicate=lambda request: '/api/native/evidence-source?' in request.url and 'thread='+LINKED_THREAD in request.url):
+                    fixture.linked_reply_release.set()
+                await frames(page)
+                returned_preparation = await page.evaluate(prepared_view)
+                assert returned_preparation == chosen_preparation, {'chosen':chosen_preparation,'after':returned_preparation}
+                assert chosen_preparation['open'] and not chosen_preparation['reader']
+                assert not await page.evaluate('DeskLinkedAgentView.state().reading.pending')
+                assert await page.evaluate('DeskLinkedAgentView.state().reading.target') is None
+                assert fixture.prepared() == before_linked and fixture.desk.store.db.total_changes == changes
+                assert len(fixture.requests) == 1 and not [path for method,path in fixture.http[linked_boundary:] if method=='POST']
+                assert fixture.history_calls[linked_reads:] == [{'method':'thread/read','params':{'threadId':LINKED_THREAD,'includeTurns':True}}]
+                linked_modal_return = {'parent_thread':'native-original','parent_turn':'completed-task','parent_item':LINKED_ITEM,
+                    'child_thread':LINKED_THREAD,'prepared_session':fixture.other,'delayed_reads':1,'keyboard_prepared_entry':True,
+                    'parent_reading_intent_unchanged':True,'chosen_preparation':chosen_preparation,
+                    'returned_preparation':returned_preparation,'pending_read_retired':True,'late_child_not_opened':True,
+                    'preparation_unchanged':True,'native_sends_added':0,'completed_run_tasks':1}
+                await tab_to(page.locator('#preparation-close'))
+                await page.keyboard.press('Enter')
+                assert not await page.locator('#preparation').evaluate('n=>n.open')
+                assert fixture.prepared() == before_linked and len(fixture.requests) == 1
                 await page.reload(); await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 assert await page.locator('#prompt').input_value() == NEWER and len(fixture.requests) == 1
                 assert fixture.prepared()['queue'] == expected['queue'] and fixture.prepared()['other'] == original_preparation['other']
@@ -453,7 +516,7 @@ async def run():
                 assert fixture.prepared() == live_preparation and len(fixture.requests) == 1 and len(fixture.history_calls) == live_reads
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return in the same cold browser; keep a deliberately chosen later task response when its instruction’s earlier embedded reference read settles, then use that same reference and Return normally; copy supplied build cwd as separate portable context and retain its editable reviewed note through one programmatic append and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again; review the original’s late build command with separate supplied cwd and unchanged body/root, then cancel back to B’s unsent preparation without a native send',
+                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return in the same cold browser; keep a deliberately chosen later task response when its instruction’s earlier embedded reference read settles, then use that same reference and Return normally; copy supplied build cwd as separate portable context and retain its editable reviewed note through one programmatic append and cold exact-source return; keep keyboard-opened Prepared work and C’s selected local draft when that same Run’s linked original reply arrives; return to the same completed Run’s bound rendered answer without sending again; review the original’s late build command with separate supplied cwd and unchanged body/root, then cancel back to B’s unsent preparation without a native send',
                           'first_clue': FIRST_CLUE, 'first_source_text': FIRST_RAW, 'first_source_quote': FIRST_QUOTE, 'saved_reference': reference,
                           'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True},
                           'command_cwd_artifact': {'source_folder': source_directory, 'command_folder': command_directory,
@@ -463,14 +526,14 @@ async def run():
                                                  'context': command_context, 'note': command_note, 'reference': command_reference,
                                                  'destination_session': fixture.identifier, 'mode': 'plan', 'seeded_note_editable': True,
                                                  'append_draft_saves': 1, 'programmatic_append_cold_return': True},
-                          'embedded_reference_return': embedded_return,
+                          'embedded_reference_return': embedded_return, 'linked_modal_return': linked_modal_return,
                           'bound_activity_return': bound_return, 'ordinary_handoff_review': handoff_review}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
                 await page.screenshot(path=str(evidence/'failed.png'))
                 raise
             finally:
-                fixture.history_reply_release.set(); fixture.reply_release.set(); await context.close(); await browser.close(); fixture.stop()
+                fixture.linked_reply_release.set(); fixture.history_reply_release.set(); fixture.reply_release.set(); await context.close(); await browser.close(); fixture.stop()
                 (evidence/'result.json').write_text(json.dumps(result, indent=2)+'\n')
     print(result['journey'])
 

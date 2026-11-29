@@ -19,6 +19,8 @@ SOURCE, TURN, ITEM = 'source-A', 'source-turn', 'source-command'
 INSTRUCTION_ITEM, RESPONSE_ITEM = 'source-instruction', 'source-response'
 CWD_ITEM, CWD_COMMAND = 'source-build-command', 'bun run build'
 CWD_QUOTE = "src/pages/settings.tsx(131,17): error TS2304: Cannot find name 'confirmDialog'."
+LINKED_ITEM, LINKED_THREAD = 'source-linked-collaboration', 'source-linked-original'
+LINKED_TURN, LINKED_COMMAND_ITEM, LINKED_RESPONSE_ITEM = 'source-linked-turn', 'source-linked-command', 'source-linked-response'
 CONTINUED_TURN, CONTINUED_INSTRUCTION_ITEM, CONTINUED_RESPONSE_ITEM = 'source-continued-turn', 'source-continued-instruction', 'source-continued-response'
 CONTINUED_INSTRUCTION = 'Check the earlier dashboard build before preparing the next task.'
 CONTINUED_RESPONSE = 'Use the earlier dashboard build result before changing the next task.'
@@ -74,6 +76,10 @@ class WorkbenchFixture(NativeHTTPFixture):
                  'phase': 'final_answer', 'text': RESPONSE}]}]}
         self.http, self.history_calls = [], []
         self.fail_history_once = False
+        self.linked_original = self.linked_parent_item = None
+        self.hold_next_linked_read = False
+        self.linked_reply_entered, self.linked_reply_release = threading.Event(), threading.Event()
+        self.linked_reply_release.set()
         self.hold_next_history_read = False
         self.history_reply_entered, self.history_reply_release = threading.Event(), threading.Event()
         self.history_reply_release.set()
@@ -91,6 +97,13 @@ class WorkbenchFixture(NativeHTTPFixture):
                 owner.history_calls.append({'method': method, 'params': copy.deepcopy(params)})
                 if method == 'thread/list':
                     return {'data': [{k: v for k, v in owner.original.items() if k != 'turns'}], 'nextCursor': None}
+                if method == 'thread/read' and params == {'threadId': LINKED_THREAD, 'includeTurns': True} and owner.linked_original is not None:
+                    snapshot = copy.deepcopy(owner.linked_original)
+                    if owner.hold_next_linked_read:
+                        owner.hold_next_linked_read = False
+                        owner.linked_reply_entered.set()
+                        assert owner.linked_reply_release.wait(20), 'Unreleased linked original read'
+                    return {'thread': snapshot}
                 assert method == 'thread/read' and params == {'threadId': SOURCE, 'includeTurns': True}
                 if owner.fail_history_once:
                     owner.fail_history_once = False
@@ -156,18 +169,40 @@ class WorkbenchFixture(NativeHTTPFixture):
             {'id': CONTINUED_RESPONSE_ITEM, 'type': 'agentMessage', 'phase': 'final_answer', 'text': CONTINUED_RESPONSE}]})
         return instruction
 
+    def add_linked_original(self):
+        """Let the existing next Run supply one explicit linked-agent relationship."""
+        assert self.linked_original is None and not self.requests
+        self.linked_parent_item = {'id': LINKED_ITEM, 'type': 'collabAgentToolCall',
+            'tool': 'spawnAgent', 'status': 'completed', 'senderThreadId': 'native-original',
+            'receiverThreadIds': [LINKED_THREAD], 'agentsStates': {LINKED_THREAD: {'status': 'completed'}},
+            'prompt': 'Read the supplied earlier dashboard build result.'}
+        self.linked_original = {'id': LINKED_THREAD, 'name': 'Supplied linked build check', 'cwd': str(self.path),
+            'turns': [{'id': LINKED_TURN, 'status': 'completed', 'items': [
+                {'id': LINKED_COMMAND_ITEM, 'type': 'commandExecution', 'command': 'pwd',
+                 'cwd': str(self.path), 'status': 'completed', 'exitCode': 0, 'aggregatedOutput': str(self.path)+'\n'},
+                {'id': LINKED_RESPONSE_ITEM, 'type': 'agentMessage', 'phase': 'final_answer',
+                 'text': 'The supplied linked build result is available in this original.'}]}]}
+
     def transport(self, method, params):
         assert method == 'turn/start'
         self.requests.append({'method': method, 'params': copy.deepcopy(params)})
         turn = 'completed-task'
+        events = [{'method': 'turn/started', 'params': {'threadId': 'native-original', 'turn': {'id': turn, 'status': 'inProgress'}}}]
+        if self.linked_parent_item is not None:
+            events.append({'method': 'item/completed', 'params': {'threadId': 'native-original', 'turnId': turn,
+                           'item': copy.deepcopy(self.linked_parent_item)}})
+        events.extend([
+            {'method': 'item/completed', 'params': {'threadId': 'native-original', 'turnId': turn, 'item': {
+                'id': 'answer', 'type': 'agentMessage', 'text': 'Completed native result. ' + FIRST_RAW}}},
+            {'method': 'turn/completed', 'params': {'threadId': 'native-original', 'turn': {'id': turn, 'status': 'completed'}}},
+        ])
         with self.runtime.lifecycle_lock:
-            for event in (
-                {'method': 'turn/started', 'params': {'threadId': 'native-original', 'turn': {'id': turn, 'status': 'inProgress'}}},
-                {'method': 'item/completed', 'params': {'threadId': 'native-original', 'turnId': turn, 'item': {
-                    'id': 'answer', 'type': 'agentMessage', 'text': 'Completed native result. ' + FIRST_RAW}}},
-                {'method': 'turn/completed', 'params': {'threadId': 'native-original', 'turn': {'id': turn, 'status': 'completed'}}},
-            ):
+            for event in events:
                 self.runtime._message(event)
+        if self.linked_parent_item is not None:
+            self.runtime.thread_result = {'thread': {'id': 'native-original', 'cwd': str(self.path),
+                'turns': [{'id': turn, 'status': 'completed', 'items': [copy.deepcopy(self.linked_parent_item),
+                    {'id': 'answer', 'type': 'agentMessage', 'text': 'Completed native result. ' + FIRST_RAW}]}]}}
         return {'turn': {'id': turn, 'status': 'inProgress'}}
 
     def prepared(self):
@@ -176,6 +211,7 @@ class WorkbenchFixture(NativeHTTPFixture):
                 'other': load_draft(self.desk.store, self.other)}
 
     def stop(self):
+        self.linked_reply_release.set()
         self.history_reply_release.set()
         self.reply_release.set()
         self.doCleanups()
