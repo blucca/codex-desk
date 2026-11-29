@@ -15,6 +15,8 @@ from codex_desk.followups import (
     edit_followup, followup_snapshot, record_followup_receipt, reserve_followup,
 )
 from codex_desk.preparation import preparation_snapshot
+from codex_desk import recall
+from codex_desk.native_recall import NativeRecallIndex
 from codex_desk.runtime import Store
 from codex_desk.server import Desk
 from native_request_fixture import NativeRequestFixture
@@ -58,6 +60,43 @@ class EvidenceLifecycleTests(NativeRequestFixture):
         self.assertEqual(self.desk.store.get(self.identifier)['thread_id'], 'native-original')
 
     def test_prepared_queue_reservation_reopen_keeps_exact_original_revision(self):
+        # The retained native prose/code/prose clue finds original coordinates;
+        # only this existing cold journey changes its selected evidence source.
+        raw = ('Your `codex` launcher [automatically adds those overrides]'
+               '(/home/dev-user/code/openai/project/dotslash-gen/bin/codex:1105), '
+               'even though you did not specify any.')
+        clue, quote = 'Your codex launcher', 'Your `codex` launcher'
+        self.source['turns'][0]['items'][0]['text'] = raw
+        index = NativeRecallIndex(self.desk.store)
+        index.replace_snapshot(self.source)
+        before = list(self.desk.store.db.iterdump())
+        result = index.search(clue)
+        self.assertEqual(result['total'], 1)
+        found = result['results'][0]
+        self.assertEqual((found['thread_id'], found['turn_id'], found['item_id'], found['match_text']),
+                         ('native-source-A', 'source-turn', 'source-item', quote))
+        self.assertEqual(index.search(quote)['total'], 1)
+        self.assertEqual(index.search('codex')['total'], 1)
+        self.assertEqual(list(self.desk.store.db.iterdump()), before)
+        self.reference = capture_reference(self.source,
+            native_home=self.desk.native_home_namespace(), thread_id='native-source-A',
+            turn_id='source-turn', item_id='source-item', quote_start=6,
+            quote_end=6 + len(quote), expected_quote=quote, text_for_item=self.item_text)
+        self.block = format_evidence_block(self.reference)
+        self.text = append_evidence_block('Existing Plan stays unsent.  保留\n  ', self.block)
+        self.payload = self.capture(self.text, 'plan')
+        needle = recall.lookup_normalize(clue)
+        self.assertEqual(recall._snippet('Codex\n' + raw, needle)[1], '')
+        self.assertEqual(recall._snippet('Codex\n' + raw, needle, 'userMessage')[1], '')
+        # Unsupported code/bracket contexts keep the delivered literal shields.
+        for shielded in ('```\n' + raw + '\n```', '<div>' + raw + '</div>',
+                         'Your `codex\n` launcher', '[label `codex` tail](https://example.com)',
+                         '[ref]: https://example.com "Your `codex` launcher"'):
+            self.assertIsNone(recall._code_projection(shielded))
+        composed = 'Ｙour\r\n**configured**\x1b[32m `codex` [launcher](https://example.com/path)\x1b[0m'
+        combined = recall.lookup_normalize('Your\nconfigured codex launcher')
+        self.assertEqual(recall._snippet(composed, combined, 'agentMessage')[1],
+                         composed[:composed.index('](https://')])
         before = list(self.desk.store.db.iterdump())
         status, prepared = self.request('/api/preparation')
         self.assertEqual(status, 200)
@@ -77,7 +116,9 @@ class EvidenceLifecycleTests(NativeRequestFixture):
                                self.text + '\nA separate newer next-step note.', 'native', entry['revision'])
         cold = Store(self.path / 'state' / 'desk.sqlite3')
         try:
+            cold_index = NativeRecallIndex(cold)
             before = list(cold.db.iterdump())
+            self.assertEqual(cold_index.search(clue)['results'][0]['match_text'], quote)
             row = next(row for row in preparation_snapshot(cold)['sessions'] if row['id'] == self.identifier)
             self.assertEqual(list(cold.db.iterdump()), before)
             self.assert_reference(row['followups']['reservation']['text'])

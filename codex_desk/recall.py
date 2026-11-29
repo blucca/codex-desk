@@ -81,8 +81,8 @@ def _merge_spans(spans):
     return merged
 
 
-def _protected_markup(value):
-    """Reuse the existing code/raw-HTML shields for selected inline lookup."""
+def _markup_regions(value):
+    """Keep original inline pairs separate from other protected origins."""
     blocked, fence, base = [], None, 0
     for source_line in re.finditer(r'[^\n]*(?:\n|$)', value):
         line = source_line[0]
@@ -118,6 +118,7 @@ def _protected_markup(value):
         return at >= 0 and position < blocked[at][1]
     # Exact-length backtick pairs may span lines. Unclosed runs shield their
     # remaining line conservatively, without changing literal lookup.
+    non_inline, inline = list(blocked), []
     ticks = [token for token in re.finditer(r'`+', value) if not inside(token.start())]
     following, latest = {}, {}
     for index in range(len(ticks) - 1, -1, -1):
@@ -131,10 +132,13 @@ def _protected_markup(value):
         if index in following:
             end = following[index]
             blocked.append((token.start(), ticks[end].end()))
+            inline.append((token.start(), ticks[end].end(), len(token[0])))
             index = end + 1
         else:
             end = value.find('\n', token.end())
-            blocked.append((token.start(), len(value) if end < 0 else end))
+            span = (token.start(), len(value) if end < 0 else end)
+            blocked.append(span)
+            non_inline.append(span)
             index += 1
     blocked.sort()
     blocked = _merge_spans(blocked)
@@ -184,8 +188,11 @@ def _protected_markup(value):
         html.append((token.start(), end))
         html_until = end
     blocked = _merge_spans([*blocked, *html])
-    starts = [span[0] for span in blocked]
-    return blocked
+    return blocked, inline, _merge_spans([*non_inline, *html])
+
+
+def _protected_markup(value):
+    return _markup_regions(value)[0]
 
 
 def _strong_deletions(value, blocked):
@@ -231,7 +238,7 @@ def _balanced_inline_end(value, start, opening, closing):
     return None
 
 
-def _link_candidates(value, blocked):
+def _link_candidates(value, blocked, *, groups=False):
     # Consume broad bracket groups before admission. Unsupported outer/image
     # labels never expose an inner-looking link to this narrow projection.
     scanner_blocks = _merge_spans([*blocked, *((token.start(), token.end()) for token in _SGR.finditer(value))])
@@ -244,12 +251,17 @@ def _link_candidates(value, blocked):
         label_end = _balanced_inline_end(value, left, '[', ']')
         right = (_balanced_inline_end(value, label_end, '(', ')')
                  if label_end is not None and value[label_end:label_end + 1] == '(' else label_end)
+        if groups and label_end is not None and value[label_end:label_end + 1] == ':':
+            newline = value.find('\n', label_end)
+            right = len(value) if newline < 0 else newline + 1
         if right is None:
             newline = value.find('\n', left)
             cursor = len(value) if newline < 0 else newline + 1
+            if groups:
+                yield left, cursor
             continue
         cursor = right
-        if label_end is not None and right != label_end:
+        if groups or label_end is not None and right != label_end:
             yield left, right
 
 
@@ -275,14 +287,41 @@ def _link_deletions(value, blocked):
     return deletions
 
 
-def _inline_projection(value, *, links=False):
-    if links:
+_CODE_IDENTIFIER = re.compile(r'[A-Za-z][A-Za-z0-9_]*\Z')
+
+
+def _code_deletions(value, inline, hard):
+    # Broad labels/destinations, including unsupported links/images/references,
+    # stay literal. Never infer inline origin from a merged protected span.
+    excluded = _merge_spans([*hard, *_link_candidates(value, hard, groups=True)])
+    starts = [span[0] for span in excluded]
+    deletions = []
+    for left, right, ticks in inline:
+        at = bisect_left(starts, right) - 1
+        if (ticks != 1 or not _CODE_IDENTIFIER.fullmatch(value[left + 1:right - 1])
+                or left and value[left - 1] not in ' \t\r\n'
+                or right < len(value) and value[right] not in ' \t\r\n'
+                or at >= 0 and excluded[at][1] > left):
+            continue
+        deletions.extend(((left, left + 1), (right - 1, right)))
+    return deletions
+
+
+def _inline_projection(value, *, links=False, code=False):
+    if code:
+        if '`' not in value:
+            return None
+    elif links:
         if '](' not in value:
             return None
     elif '**' not in value:
         return None
-    blocked = _protected_markup(value)
-    deletions = _link_deletions(value, blocked) if links else []
+    blocked, inline, hard = _markup_regions(value)
+    deletions = _code_deletions(value, inline, hard) if code else []
+    if code and not deletions:
+        return None
+    if links or code:
+        deletions.extend(_link_deletions(value, blocked))
     if links and not deletions:
         return None
     # Keep the independent existing strong view as well as this composed view.
@@ -313,6 +352,11 @@ def _link_projection(value):
     return _inline_projection(value, links=True)
 
 
+def _code_projection(value):
+    """Standalone identifiers plus delivered strong/HTTPS/SGR, in raw coords."""
+    return _inline_projection(value, code=True)
+
+
 def _strong_lookup(value):
     projected = _strong_projection(value)
     return lookup_normalize(projected[0]) if projected is not None else None
@@ -320,6 +364,11 @@ def _strong_lookup(value):
 
 def _link_lookup(value):
     projected = _link_projection(value)
+    return lookup_normalize(projected[0]) if projected is not None else None
+
+
+def _code_lookup(value):
+    projected = _code_projection(value)
     return lookup_normalize(projected[0]) if projected is not None else None
 
 
@@ -332,7 +381,8 @@ def _lookup_match(folded, raw, needle, item_type=None):
     if item_type is not None:
         matching += f" OR ({item_type}='agentMessage' AND instr({raw},'**')>0 AND instr(recall_strong_lookup({raw}),?)>0)"
         matching += f" OR ({item_type}='agentMessage' AND instr({raw},'](')>0 AND instr(recall_link_lookup({raw}),?)>0)"
-        needles += (needle, needle)
+        matching += f" OR ({item_type}='agentMessage' AND instr({raw},char(96))>0 AND instr(recall_code_lookup({raw}),?)>0)"
+        needles += (needle, needle, needle)
     return '(' + matching + ')', needles
 
 
@@ -442,6 +492,7 @@ def initialize(store):
     store.db.create_function('recall_sgr_lookup', 1, _sgr_lookup, deterministic=True)
     store.db.create_function('recall_strong_lookup', 1, _strong_lookup, deterministic=True)
     store.db.create_function('recall_link_lookup', 1, _link_lookup, deterministic=True)
+    store.db.create_function('recall_code_lookup', 1, _code_lookup, deterministic=True)
     def recall_cwd(value):
         cache = getattr(store, '_recall_cwds', None)
         if cache is None:
@@ -605,7 +656,7 @@ def _snippet(text, needle, item_type=None):
     if '\x1b' not in needle:
         projections.append(_sgr_projection(text))
         if item_type == 'agentMessage':
-            projections.extend((_strong_projection(text), _link_projection(text)))
+            projections.extend((_strong_projection(text), _link_projection(text), _code_projection(text)))
     for projected in projections:
         if projected is None:
             continue
