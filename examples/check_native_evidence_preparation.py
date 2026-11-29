@@ -8,11 +8,11 @@ from unittest.mock import patch
 
 import codex_desk
 from codex_desk import server as product
-from codex_desk.evidence_reference import parse_evidence_blocks, format_evidence_block
+from codex_desk.evidence_reference import parse_evidence_blocks, format_evidence_block, COMMAND_OUTPUT_PROJECTION
 from codex_desk.followups import edit_followup
 from playwright.async_api import async_playwright
 from native_workbench_fixture import (
-    WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER,
+    WorkbenchFixture, SOURCE, TURN, ITEM, QUOTE, NEWER, CWD_ITEM, CWD_COMMAND, CWD_QUOTE,
     INSTRUCTION_ITEM, RESPONSE_ITEM, INSTRUCTION, INSTRUCTION_CLUE, RESPONSE, OUTPUT, FIND_CLUE, RAW_FIND_CLUE, ANSWER_CLUE, ANSWER_RAW,
     PARAGRAPH_ITEM, PARAGRAPH_CLUE, PARAGRAPH_RAW,
     MULTIWORD_ITEM, FIRST_CLUE, FIRST_RAW, FIRST_QUOTE,
@@ -47,7 +47,7 @@ async def run():
     errors = []
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
-        context = await browser.new_context(viewport={'width': 1250, 'height': 900})
+        context = await browser.new_context(viewport={'width': 1250, 'height': 900}, permissions=['clipboard-read', 'clipboard-write'])
         page = await context.new_page(); page.set_default_timeout(12000)
         page.on('pageerror', lambda error: errors.append(str(error)))
         with patch.object(product, '_NativeReader', fixture.reader_type):
@@ -65,6 +65,39 @@ async def run():
                 await page.locator('#browse').click()
                 await page.locator('#history-id').fill(SOURCE)
                 await page.locator('#history-id-read').click(); await ready(page)
+                # Recover the supplied build directory without changing the quoted result.
+                source_directory = fixture.original['cwd']
+                command_directory = str(Path(source_directory) / 'dashboard')
+                command_context = 'Command working directory: '+json.dumps(command_directory, ensure_ascii=False)
+                await page.locator('#history-reader-find-query').fill(CWD_QUOTE)
+                await page.locator('#history-reader-find-query').press('Enter')
+                await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
+                command = page.locator(f'.history-reader-target[data-item-id="{CWD_ITEM}"]')
+                command_text = f'Command\n{CWD_COMMAND}\nStatus: failed\nExit: 1\n{CWD_QUOTE}\n'
+                assert await command.locator('.history-reader-text').text_content() == command_text
+                assert command_directory not in command_text
+                cwd = command.locator('.history-reader-command-cwd')
+                assert await cwd.text_content() == command_context
+                assert await cwd.evaluate('n=>!n.closest(".history-reader-text")')
+                assert source_directory in await page.locator('#history-reader-binding').inner_text()
+                reads = len(fixture.history_calls); changes = fixture.desk.store.db.total_changes
+                await command.locator('.history-reader-copy-source').click()
+                await command.get_by_text('Source reference copied.', exact=True).wait_for()
+                command_source = await page.evaluate('navigator.clipboard.readText()')
+                assert '\nProject folder: '+source_directory+'\n'+command_context in command_source
+                await backward_quote(page, command, CWD_QUOTE)
+                await command.locator('.history-reader-copy-excerpt').click()
+                await command.get_by_text('Excerpt with source copied.', exact=True).wait_for()
+                command_artifact = await page.evaluate('navigator.clipboard.readText()')
+                command_block, = parse_evidence_blocks(command_artifact)
+                command_reference = command_block['reference']
+                assert command_artifact == command_context+'\n\n'+format_evidence_block(command_reference)
+                assert (command_reference['thread_id'], command_reference['turn_id'], command_reference['item_id'],
+                        command_reference['quote_start'], command_reference['quote_end']) == (SOURCE, TURN, CWD_ITEM, 0, len(CWD_QUOTE))
+                assert command_reference['quote'] == CWD_QUOTE and command_reference['cwd'] == source_directory
+                assert command_reference['projection'] == COMMAND_OUTPUT_PROJECTION
+                assert fixture.prepared() == original_preparation and not fixture.requests
+                assert len(fixture.history_calls) == reads and fixture.desk.store.db.total_changes == changes
                 await page.locator('#history-reader-find-query').fill(QUOTE)
                 await page.locator('#history-reader-find-query').press('Enter')
                 await page.wait_for_function("$('history-reader-find-status').textContent.includes('Match 1 of 1')")
@@ -91,6 +124,15 @@ async def run():
                 await page.locator('#history-reader-close').click(); await page.locator('#history-close').click()
                 ordinary_checkpoint = await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)')
                 assert ordinary_checkpoint is not None
+                # Paste the portable context and unchanged block as ordinary unsent text.
+                pasted = original_preparation['draft']['text']+'\n\n'+command_artifact
+                before_paste = original_preparation
+                await page.locator('#prompt').fill(pasted)
+                await page.wait_for_function("$('draft-status').textContent.startsWith('Draft saved locally.')")
+                original_preparation = fixture.prepared()
+                assert original_preparation['draft']['text'] == pasted and original_preparation['draft']['mode'] == 'plan'
+                assert original_preparation['queue'] == before_paste['queue'] and original_preparation['other'] == before_paste['other']
+                assert not fixture.requests
                 await page.locator('#search-saved-content').click()
                 await page.locator('#recall-query').fill(FIRST_CLUE)
                 await page.locator('#recall-query').press('Enter')
@@ -173,7 +215,7 @@ async def run():
                 await task.get_by_role('button', name='Read this task’s evidence', exact=True).click()
                 rows = page.locator('.history-reader-task-evidence-row')
                 assert await rows.evaluate_all('ns=>ns.map(n=>[n.dataset.turnId,n.dataset.itemId])') == [
-                    [TURN, INSTRUCTION_ITEM], [TURN, ITEM], [TURN, PARAGRAPH_ITEM], [TURN, MULTIWORD_ITEM], [TURN, RESPONSE_ITEM]]
+                    [TURN, INSTRUCTION_ITEM], [TURN, CWD_ITEM], [TURN, ITEM], [TURN, PARAGRAPH_ITEM], [TURN, MULTIWORD_ITEM], [TURN, RESPONSE_ITEM]]
                 await page.locator(f'.history-reader-task-evidence-row[data-item-id="{ITEM}"]').get_by_role('button', name='Read full original item', exact=True).click()
                 supplied = page.locator(f'.history-reader-target[data-item-id="{ITEM}"] .history-reader-text')
                 text = await supplied.text_content()
@@ -219,8 +261,9 @@ async def run():
                 await page.locator('#evidence-preparation-append').click()
                 await page.wait_for_function("!$('evidence-preparation').open")
                 saved = fixture.prepared(); blocks = parse_evidence_blocks(saved['draft']['text'])
-                assert len(blocks) == 1 and blocks[0]['reference']['quote'] == FIRST_QUOTE
-                reference = blocks[0]['reference']
+                assert len(blocks) == 2 and blocks[0]['reference'] == command_reference
+                assert blocks[1]['reference']['quote'] == FIRST_QUOTE
+                reference = blocks[1]['reference']
                 assert (reference['thread_id'], reference['turn_id'], reference['item_id'],
                         reference['quote_start'], reference['quote_end']) == (SOURCE, TURN, MULTIWORD_ITEM, 6, 29)
                 assert saved['queue'] == original_preparation['queue']
@@ -234,16 +277,28 @@ async def run():
                 await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 assert not [c for c in fixture.history_calls[reads:] if c['method'] == 'thread/read']
                 assert fixture.desk.store.db.total_changes == changes
+                assert await page.locator('#prompt').input_value() == saved['draft']['text']
+                assert command_context+'\n\n'+format_evidence_block(command_reference) in saved['draft']['text']
                 await page.locator('#draft-evidence > summary').click()
-                await page.locator('#draft-evidence-list button').click(); await ready(page)
-                assert await page.locator('#history-reader-saved-evidence-quote').text_content() == FIRST_QUOTE
+                references = page.locator('#draft-evidence-list button')
+                assert await references.count() == 2
+                await references.nth(0).click(); await ready(page)
+                assert await page.locator('#history-reader-saved-evidence-quote').text_content() == CWD_QUOTE
+                command = page.locator(f'.history-reader-target[data-item-id="{CWD_ITEM}"]')
+                assert await command.locator('.history-reader-command-cwd').text_content() == command_context
+                assert await command.locator('.history-reader-text').text_content() == command_text
                 assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]
+                await page.locator('#history-reader-back').click()
+                assert fixture.prepared() == saved and fixture.desk.store.db.total_changes == changes
+                await references.nth(1).click(); await ready(page)
+                assert await page.locator('#history-reader-saved-evidence-quote').text_content() == FIRST_QUOTE
+                assert fixture.history_calls[reads:] == [{'method': 'thread/read', 'params': {'threadId': SOURCE, 'includeTurns': True}}]*2
                 await page.locator('#history-reader-back').click()
                 assert await page.evaluate('localStorage.getItem(DeskReadingCheckpoint.ORIGINAL_STORAGE_KEY)') == ordinary_checkpoint
                 assert fixture.prepared() == saved
                 # The same saved evidence remains reachable after an unrelated ordinary queue poll.
                 entry, other = saved['queue']['entries']
-                edit_followup(fixture.desk.store, fixture.identifier, entry['id'], 'Follow the original\n\n'+format_evidence_block(blocks[0]['reference']), 'plan', entry['revision'])
+                edit_followup(fixture.desk.store, fixture.identifier, entry['id'], 'Follow the original\n\n'+format_evidence_block(reference), 'plan', entry['revision'])
                 if not await page.locator('#followups').evaluate('n=>n.open'): await page.locator('#followups > summary').click()
                 control = page.locator(f'.followup-entry[data-followup="{entry["id"]}"] .followup-evidence-references button')
                 await control.wait_for(); await control.press('Enter'); await ready(page)
@@ -265,15 +320,37 @@ async def run():
                 fixture.reply_release.set()
                 await page.wait_for_function('id=>!submitting.has(id)', arg=fixture.identifier)
                 assert len(fixture.requests) == 1 and fixture.requests[0]['params']['input'][0]['text'] == saved['draft']['text']
-                assert parse_evidence_blocks(fixture.requests[0]['params']['input'][0]['text'])[0]['reference'] == reference
+                assert [block['reference'] for block in parse_evidence_blocks(fixture.requests[0]['params']['input'][0]['text'])] == [command_reference, reference]
                 await page.reload(); await page.wait_for_function('id=>selected===id&&!opening', arg=fixture.identifier)
                 assert await page.locator('#prompt').input_value() == NEWER and len(fixture.requests) == 1
                 assert fixture.prepared()['queue'] == expected['queue'] and fixture.prepared()['other'] == original_preparation['other']
+                # The same completed Run supplies a new bound answer with the
+                # retained clue; returning to its rendered activity sends nothing.
+                live_preparation = fixture.prepared(); live_reads = len(fixture.history_calls)
+                await page.locator('#search-saved-content').click()
+                await page.locator('#recall-grouped').uncheck()
+                await page.locator('#recall-query').fill(FIRST_CLUE)
+                await page.locator('#recall-query').press('Enter')
+                live_result = page.locator(f'#recall-results .recall-result[data-session="{fixture.identifier}"][data-item="answer"]')
+                await live_result.locator('.recall-open').wait_for(state='visible')
+                assert await live_result.locator('mark').text_content() == FIRST_QUOTE
+                await live_result.locator('.recall-open').click()
+                await page.wait_for_function("!$('recall').open&&document.activeElement===nodes.get('answer')&&nodes.get('answer').classList.contains('recall-target')")
+                bound_return = await page.evaluate("""() => ({thread:nativeThreadId,turn:itemTurns.get('answer'),
+                    raw:DeskActivity.sourceText(nodes.get('answer')),visible:nodes.get('answer').textContent})""")
+                assert bound_return['thread'] == 'native-original' and bound_return['turn'] == 'completed-task'
+                assert bound_return['raw'] == 'Completed native result. ' + FIRST_RAW
+                assert bound_return['visible'] == 'Completed native result. ' + FIRST_CLUE
+                assert fixture.prepared() == live_preparation and len(fixture.requests) == 1 and len(fixture.history_calls) == live_reads
                 assert not errors and await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 await page.screenshot(path=str(evidence/'core-workflow.png'))
-                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return',
+                result = {'result': 'PASS', 'journey': 'Recall Example of Inline code from the exact single-backtick multiword source, Find its raw prefix excluding the closing delimiter, inspect its own task response/tool evidence, retain that quote through preparation, cold exact-source return and one completed Run without replay; keep earlier paragraph/identifier/SGR clues and ordinary later-passage return; retain supplied build cwd as separate portable context through manual paste and cold exact-source return; return to the same completed Run’s bound rendered answer without sending again',
                           'first_clue': FIRST_CLUE, 'first_source_text': FIRST_RAW, 'first_source_quote': FIRST_QUOTE, 'saved_reference': reference,
-                          'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True}}
+                          'ordinary_reading_return': {'later_place': later_place, 'cold_returned_place': returned_place, 'explicit_source_kept_checkpoint': True},
+                          'command_cwd_artifact': {'source_folder': source_directory, 'command_folder': command_directory,
+                                                   'context': command_context, 'reference': command_reference,
+                                                   'canonical_block_retained': True, 'manual_paste_cold_return': True},
+                          'bound_activity_return': bound_return}
             except Exception as error:
                 result = {'result': 'FAIL', 'error': str(error)}
                 await page.screenshot(path=str(evidence/'failed.png'))

@@ -15,6 +15,8 @@ from codex_desk.followups import add_followup, followup_snapshot
 ACCESS = 'local-workbench-fixture'
 SOURCE, TURN, ITEM = 'source-A', 'source-turn', 'source-command'
 INSTRUCTION_ITEM, RESPONSE_ITEM = 'source-instruction', 'source-response'
+CWD_ITEM, CWD_COMMAND = 'source-build-command', 'bun run build'
+CWD_QUOTE = "src/pages/settings.tsx(131,17): error TS2304: Cannot find name 'confirmDialog'."
 PARAGRAPH_ITEM = 'source-paragraph'
 PARAGRAPH_CLUE, PARAGRAPH_RAW = 'Hello World', 'Hello\nWorld'
 MULTIWORD_ITEM = 'source-inline-phrase'
@@ -51,6 +53,9 @@ class WorkbenchFixture(NativeHTTPFixture):
             'turns': [{'id': TURN, 'status': 'completed', 'items': [
                 {'id': INSTRUCTION_ITEM, 'type': 'userMessage',
                  'content': [{'type': 'text', 'text': INSTRUCTION}]},
+                {'id': CWD_ITEM, 'type': 'commandExecution', 'command': CWD_COMMAND,
+                 'cwd': str(self.path / 'removed-A' / 'dashboard'), 'status': 'failed',
+                 'exitCode': 1, 'aggregatedOutput': CWD_QUOTE+'\n'},
                 {'id': ITEM, 'type': 'mcpToolCall', 'server': 'fixture', 'tool': 'inspect_retry',
                  'status': 'completed', 'arguments': {'task': 'checkout'},
                  'result': {'content': [
@@ -132,7 +137,7 @@ class WorkbenchFixture(NativeHTTPFixture):
             for event in (
                 {'method': 'turn/started', 'params': {'threadId': 'native-original', 'turn': {'id': turn, 'status': 'inProgress'}}},
                 {'method': 'item/completed', 'params': {'threadId': 'native-original', 'turnId': turn, 'item': {
-                    'id': 'answer', 'type': 'agentMessage', 'text': 'Completed native result.'}}},
+                    'id': 'answer', 'type': 'agentMessage', 'text': 'Completed native result. ' + FIRST_RAW}}},
                 {'method': 'turn/completed', 'params': {'threadId': 'native-original', 'turn': {'id': turn, 'status': 'completed'}}},
             ):
                 self.runtime._message(event)

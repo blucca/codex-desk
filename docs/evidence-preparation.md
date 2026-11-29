@@ -68,6 +68,12 @@ the command or appending later output keeps the exact saved quote addressable.
 The block retains the status you originally reviewed; the fresh reader shows the
 current native item. Reopening and Refresh preserve the same output occurrence.
 
+The original item shows **Command working directory** separately from the
+conversation's **Project folder**. **Copy source reference** includes both.
+**Copy excerpt with source** places the JSON-quoted command directory on an ordinary
+line above the unchanged evidence block. Paste both into an unsent draft to keep
+that context on cold return; the block's project folder and exact quote stay unchanged.
+
 Header or header-plus-output selections, and existing `history-reader-text/v1`
 blocks, keep their original literal full-item spans. If the quoted output changes
 at its captured output offset, the saved excerpt stays in your preparation and
