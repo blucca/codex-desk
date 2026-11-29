@@ -351,6 +351,7 @@ async def run():
                 assert await response.locator('.history-reader-text').text_content() == 'Codex\n'+CONTINUED_RESPONSE
                 assert f'Turn {CONTINUED_TURN}' in await page.locator('#history-reader-task-status').text_content()
                 assert 'Phase: final_answer' in await page.locator('#history-reader-task-status').text_content()
+                await frames(page)
                 response_view = await page.evaluate("""() => {
                     const item=document.querySelector('.history-reader-target'),pre=item.querySelector('.history-reader-text');
                     const range=document.createRange();range.selectNodeContents(pre);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
@@ -367,7 +368,7 @@ async def run():
                         status:$('history-reader-task-status').textContent,find:$('history-reader-find-query').value,
                         bodyScroll:$('history-reader-body').scrollTop,selection:getSelection().toString()};
                 }""")
-                assert after_response == response_view
+                assert after_response == response_view, {'chosen': response_view, 'after': after_response}
                 assert await response.locator('.history-reader-text').text_content() == 'Codex\n'+CONTINUED_RESPONSE
                 assert fixture.prepared() == before_embedded == saved and fixture.desk.store.db.total_changes == changes
                 assert not fixture.requests and not [path for method,path in fixture.http[embedded_boundary:] if method=='POST']
